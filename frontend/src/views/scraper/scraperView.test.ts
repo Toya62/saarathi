@@ -504,4 +504,52 @@ describe("scraperView", () => {
     expect(root.querySelector("#kjs-console-container")?.textContent).toContain("Could not load scraper logs");
     expect(root.querySelector("#kjs-log-line-count")?.textContent).toContain("Log unavailable");
   });
+
+  it("lets users expand and collapse long query lists in Run History cards", async () => {
+    localStorage.setItem("karriere_auth_token", "fake_candidate_token");
+    const longQueries = Array.from({ length: 12 }, (_, i) => `Software Engineer Role ${i + 1}`).join(", ");
+    setupFetch({ tier: "pro", role: "candidate", userId: 2 });
+    const origFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/scraper/runs")) {
+        return jsonResponse({
+          runs: [
+            {
+              id: 99,
+              portal: "linkedin",
+              days: 7,
+              queries: longQueries,
+              status: "completed",
+              started_at: "2026-12-26T10:00:00Z",
+              completed_at: "2026-12-26T10:05:00Z",
+              jobs_scraped: 20,
+              jobs_matched: 5,
+              error_message: "",
+            },
+          ],
+        });
+      }
+      return origFetch(input, init);
+    });
+
+    await mountScraperView(root);
+
+    const queriesEl = root.querySelector<HTMLElement>("#kjs-run-queries-99");
+    const toggleBtn = root.querySelector<HTMLButtonElement>(".kjs-run-queries-toggle");
+    expect(queriesEl?.textContent).toContain("Software Engineer Role 12");
+    expect(queriesEl?.classList.contains("is-expanded")).toBe(false);
+    expect(toggleBtn?.getAttribute("aria-expanded")).toBe("false");
+    expect(toggleBtn?.textContent).toBe("Show all");
+
+    toggleBtn?.click();
+    expect(queriesEl?.classList.contains("is-expanded")).toBe(true);
+    expect(toggleBtn?.getAttribute("aria-expanded")).toBe("true");
+    expect(toggleBtn?.textContent).toBe("Show less");
+
+    toggleBtn?.click();
+    expect(queriesEl?.classList.contains("is-expanded")).toBe(false);
+    expect(toggleBtn?.getAttribute("aria-expanded")).toBe("false");
+    expect(toggleBtn?.textContent).toBe("Show all");
+  });
 });

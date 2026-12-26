@@ -771,12 +771,22 @@ export async function mountScraperView(root: HTMLElement): Promise<void> {
                 : "";
             const whenText = `Started ${started}${ended ? ` · ${ended}` : ""}`;
             const errorText = shortRunError(run.error_message) || (status === "failed" ? "The run failed." : "");
+            const hasLongQueries = Boolean(run.queries && run.queries.length > 90);
+            const queryId = `kjs-run-queries-${escapeHtml(String(run.id))}`;
             return `
               <article class="kjs-activity-item">
                 <div class="kjs-run-main">
                   <div class="kjs-activity-title">${escapeHtml(portal)} <span class="kjs-run-lookback">· ${escapeHtml(String(run.days))}d lookback</span></div>
                   <div class="kjs-activity-meta">${escapeHtml(whenText)}</div>
-                  ${run.queries ? `<div class="kjs-run-queries">Queries: ${escapeHtml(run.queries)}</div>` : ""}
+                  ${
+                    run.queries
+                      ? `<div class="kjs-run-queries" id="${queryId}">Queries: ${escapeHtml(run.queries)}</div>${
+                          hasLongQueries
+                            ? `<button type="button" class="kjs-run-queries-toggle" aria-expanded="false" aria-controls="${queryId}">Show all</button>`
+                            : ""
+                        }`
+                      : ""
+                  }
                   ${errorText ? `<div class="kjs-run-error">${escapeHtml(errorText)}</div>` : ""}
                 </div>
                 <div class="kjs-run-side">
@@ -787,6 +797,16 @@ export async function mountScraperView(root: HTMLElement): Promise<void> {
           })
           .join("")}
       </div>`;
+    consoleContainer.querySelectorAll<HTMLButtonElement>(".kjs-run-queries-toggle").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const targetId = btn.getAttribute("aria-controls");
+        const target = targetId ? consoleContainer.querySelector<HTMLElement>(`#${targetId}`) : null;
+        if (!target) return;
+        const expanded = target.classList.toggle("is-expanded");
+        btn.setAttribute("aria-expanded", String(expanded));
+        btn.textContent = expanded ? "Show less" : "Show all";
+      });
+    });
     logLineCountEl.textContent = `${runs.length} run${runs.length === 1 ? "" : "s"}`;
   }
 

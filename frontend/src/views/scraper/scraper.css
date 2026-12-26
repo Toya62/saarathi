@@ -845,6 +845,28 @@
   line-height: 1.45;
 }
 
+.kjs-run-queries.is-expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+}
+
+.kjs-run-queries-toggle {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kjs-run-queries-toggle:hover {
+  text-decoration: underline;
+}
+
 .kjs-run-error {
   color: var(--red);
 }
