@@ -732,6 +732,124 @@ def _apply_migrations(cursor, is_pg: bool):
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_jobs_portal_lower ON jobs(LOWER(portal));")
         cursor.execute("INSERT INTO schema_migrations (version) VALUES (?)", ("016_jobs_perf_indexes",))
 
+    # Migration 017: Gmail OAuth/history sync, review queue fields, application timeline
+    if "017_gmail_sync_phase1" not in applied:
+        processed_cols = (
+            ("gmail_message_id", "TEXT"),
+            ("gmail_thread_id", "TEXT"),
+            ("pre_filter_reason", "TEXT"),
+            ("event_type", "TEXT"),
+            ("classification_status", "TEXT"),
+            ("classification_reason", "TEXT"),
+        )
+        review_cols = (
+            ("event_type", "TEXT"),
+            ("action", "TEXT"),
+            ("deadline", "TEXT"),
+            ("evidence_quote", "TEXT"),
+            ("match_confidence", "REAL"),
+            ("match_basis", "TEXT"),
+            ("classification_status", "TEXT DEFAULT 'classified'"),
+            ("unclassified_reason", "TEXT"),
+            ("priority", "TEXT DEFAULT 'normal'"),
+            ("notified_at", "TEXT"),
+            ("notification_error", "TEXT"),
+        )
+        if is_pg:
+            for col, col_type in processed_cols:
+                cursor.execute(f"ALTER TABLE processed_emails ADD COLUMN IF NOT EXISTS {col} {col_type};")
+            for col, col_type in review_cols:
+                cursor.execute(f"ALTER TABLE email_review_queue ADD COLUMN IF NOT EXISTS {col} {col_type};")
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS gmail_sync_state (
+                    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                    email_address TEXT,
+                    history_id TEXT,
+                    watch_expiration TEXT,
+                    watch_topic TEXT,
+                    watch_error TEXT,
+                    last_watch_attempt_at TEXT,
+                    last_poll_at TEXT,
+                    last_sync_at TEXT,
+                    last_sync_status TEXT DEFAULT 'connected',
+                    last_error TEXT,
+                    last_error_code TEXT,
+                    last_resync_at TEXT,
+                    health_state TEXT DEFAULT 'connected',
+                    health_reason TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS application_timeline (
+                    id SERIAL PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+                    review_id INTEGER,
+                    event_type TEXT NOT NULL,
+                    summary TEXT,
+                    evidence_quote TEXT,
+                    deadline TEXT,
+                    occurred_at TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+        else:
+            cursor.execute("PRAGMA table_info(processed_emails);")
+            pe_cols = {r[1] for r in cursor.fetchall()}
+            for col, col_type in processed_cols:
+                if col not in pe_cols:
+                    cursor.execute(f"ALTER TABLE processed_emails ADD COLUMN {col} {col_type}")
+            cursor.execute("PRAGMA table_info(email_review_queue);")
+            erq_cols = {r[1] for r in cursor.fetchall()}
+            for col, col_type in review_cols:
+                if col not in erq_cols:
+                    cursor.execute(f"ALTER TABLE email_review_queue ADD COLUMN {col} {col_type}")
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS gmail_sync_state (
+                    user_id INTEGER PRIMARY KEY,
+                    email_address TEXT,
+                    history_id TEXT,
+                    watch_expiration TEXT,
+                    watch_topic TEXT,
+                    watch_error TEXT,
+                    last_watch_attempt_at TEXT,
+                    last_poll_at TEXT,
+                    last_sync_at TEXT,
+                    last_sync_status TEXT DEFAULT 'connected',
+                    last_error TEXT,
+                    last_error_code TEXT,
+                    last_resync_at TEXT,
+                    health_state TEXT DEFAULT 'connected',
+                    health_reason TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+                )
+            """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS application_timeline (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+                    review_id INTEGER,
+                    event_type TEXT NOT NULL,
+                    summary TEXT,
+                    evidence_quote TEXT,
+                    deadline TEXT,
+                    occurred_at TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+        cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS unq_processed_emails_user_gmail_msg ON processed_emails(user_id, gmail_message_id);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_processed_emails_user_gmail_msg ON processed_emails(user_id, gmail_message_id);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_email_review_queue_user_state ON email_review_queue(user_id, review_state);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_email_review_queue_user_gmail ON email_review_queue(user_id, processed_email_id);")
+        cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS unq_application_timeline_review ON application_timeline(review_id);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_application_timeline_app ON application_timeline(user_id, application_id);")
+        cursor.execute("INSERT INTO schema_migrations (version) VALUES (?)", ("017_gmail_sync_phase1",))
+
 
 def setup_db(db_path: str | os.PathLike[str] = DB_PATH):
     """Create schema (jobs / evaluations / applications) and covering indexes.
