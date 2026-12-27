@@ -795,7 +795,7 @@ def test_review_dismiss_never_reappears_and_cross_tenant_access_is_blocked(tmp_p
     assert cross_app.status_code == 404
 
     # Switch back to tenant 1; own item still pending.
-    user_state["user"] = {"id": 1, "email": "pandeytoya22@gmail.com", "role": "admin"}
+    user_state["user"] = {"id": 1, "email": "admin@example.com", "role": "admin"}
     own = client.get("/api/email-reviews").json()["items"]
     assert len(own) == 1 and own[0]["id"] == item_one_id
     assert own[0]["review_state"] == "PENDING"

@@ -136,7 +136,7 @@ def setup_phase1(tmp_path, monkeypatch, current: Optional[Dict[str, Any]] = None
         conn.commit()
 
     app = create_app()
-    user_state = {"user": current or {"id": 1, "email": "pandeytoya22@gmail.com", "role": "admin"}}
+    user_state = {"user": current or {"id": 1, "email": "admin@example.com", "role": "admin"}}
     app.dependency_overrides[require_authenticated_user] = lambda: user_state["user"]
     app.dependency_overrides[get_current_user] = lambda: user_state["user"]
     return TestClient(app), db_file, user_state
