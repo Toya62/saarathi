@@ -1,0 +1,22 @@
+name: Sync PR body
+
+on:
+  push:
+    branches:
+      - feat/gmail-sync-2026-12-26
+    paths:
+      - 'scripts/pr-body.md'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  sync-pr-body:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update PR #80 body
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr edit 80 --repo "$GITHUB_REPOSITORY" --body-file scripts/pr-body.md
