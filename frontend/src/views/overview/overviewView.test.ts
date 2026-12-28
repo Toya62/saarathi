@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { renderOverview, formatCandidateGreeting, mountOverviewView } from "./overviewView";
+import { renderOverview, formatCandidateGreeting, overviewHeading, mountOverviewView } from "./overviewView";
 import { resolveDateRange } from "../../ui/dateRange";
 import type { FunnelStatsResponse } from "../../api/types";
 
@@ -18,7 +18,7 @@ vi.mock("../../api/client", () => ({
     }),
     candidateProfile: vi.fn().mockResolvedValue({
       has_profile: true,
-      personal_info: { name: "Toyanath Pandey" },
+      personal_info: { name: "Alex Rivera" },
     }),
   },
 }));
@@ -29,9 +29,9 @@ describe("overviewView", () => {
   });
 
   it("formats candidate greeting by hour", () => {
-    expect(formatCandidateGreeting("Toyanath Pandey", 9)).toBe("Good morning, Toyanath");
-    expect(formatCandidateGreeting("Toyanath Pandey", 14)).toBe("Good afternoon, Toyanath");
-    expect(formatCandidateGreeting("Toyanath Pandey", 20)).toBe("Good evening, Toyanath");
+    expect(formatCandidateGreeting("Alex Rivera", 9)).toBe("Good morning, Alex");
+    expect(formatCandidateGreeting("Alex Rivera", 14)).toBe("Good afternoon, Alex");
+    expect(formatCandidateGreeting("Alex Rivera", 20)).toBe("Good evening, Alex");
     expect(formatCandidateGreeting(undefined, 9)).toBe("Good morning");
     expect(formatCandidateGreeting("Your Name", 20)).toBe("Good evening");
   });
@@ -367,16 +367,14 @@ describe("overviewView", () => {
     }
   });
 
-  it("hides the quick-start banner for active users and shows it for new users", async () => {
-    const root = document.createElement("div");
-    document.body.appendChild(root);
-    localStorage.removeItem("kjc_hero_dismissed");
+  it("removes the personalised greeting when there is no usable profile name", () => {
+    expect(overviewHeading(undefined, 20)).toBe("Overview");
+    expect(overviewHeading("Your Name", 20)).toBe("Overview");
+    expect(overviewHeading("", 9)).toBe("Overview");
+    expect(overviewHeading("Alex Rivera", 9)).toBe("Good morning, Alex");
+  });
 
-    const cleanup = await mountOverviewView(root);
-    expect(root.querySelector("#kjc-hero-slot")?.innerHTML.trim()).toBe("");
-    expect(root.querySelector("#kjc-health-label")?.textContent).toBe("Pipeline active");
-    cleanup();
-
+  it("shows one guided onboarding path at zero state and hides dashboard chrome", async () => {
     const { api } = await import("../../api/client");
     (api.funnelStats as any).mockResolvedValueOnce({
       stages: { draft: 0, applied: 0, screening: 0, interview: 0, offer: 0, rejected: 0, total: 0 },
@@ -388,13 +386,35 @@ describe("overviewView", () => {
       ready_to_generate: [],
       portal_harvest: {},
     });
-    (api.candidateProfile as any).mockResolvedValueOnce({ has_profile: false, personal_info: { name: "New User" } });
+    (api.candidateProfile as any).mockResolvedValueOnce({ has_profile: false, personal_info: {} });
+    const root = document.createElement("div");
+    document.body.appendChild(root);
 
-    const cleanup2 = await mountOverviewView(root);
-    expect(root.querySelector("#kjc-hero-slot")?.textContent).toContain("Start with your CV");
-    expect(root.querySelector("#kjc-health-label")?.textContent).toBe("No roles yet");
-    expect(root.querySelector("#kjc-health-pill")?.classList.contains("kjc-health-pill--idle")).toBe(true);
-    cleanup2();
+    const cleanup = await mountOverviewView(root);
+    expect(root.querySelector("#kjc-overview-title")?.textContent).toBe("Overview");
+    expect(root.querySelector("#kjc-overview-title")?.textContent).not.toMatch(/Good (morning|afternoon|evening)/);
+    const onboarding = root.querySelector("#kjc-overview-onboarding-slot");
+    expect(onboarding?.hasAttribute("hidden")).toBe(false);
+    expect(onboarding?.querySelectorAll(".kjc-onboarding-step").length).toBe(3);
+    expect(onboarding?.querySelectorAll(".kjc-kpi-card").length).toBe(0);
+    expect(onboarding?.textContent).toContain("Sample preview · fake data");
+    expect(root.querySelector<HTMLElement>("#kjc-overview-content")?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>("#kjc-health-pill")?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>("#kjc-overview-date-slot")?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>("#kjc-overview-refresh")?.hidden).toBe(true);
+    cleanup();
+    root.remove();
+  });
+
+  it("shows the greeting and pipeline when a real profile and roles exist", async () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const cleanup = await mountOverviewView(root);
+    expect(root.querySelector("#kjc-overview-title")?.textContent).toMatch(/Good (morning|afternoon|evening), Alex/);
+    expect(root.querySelector("#kjc-health-label")?.textContent).toBe("Pipeline active");
+    expect(root.querySelector("#kjc-overview-onboarding-slot")?.hasAttribute("hidden")).toBe(true);
+    expect(root.querySelector(".kjc-kpi-bento")).not.toBeNull();
+    cleanup();
     root.remove();
   });
 });

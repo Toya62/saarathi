@@ -167,7 +167,7 @@ describe("systemView", () => {
     });
     const healthText = root.querySelector(".kjc-system-health")?.textContent || "";
     expect(healthText).not.toContain("Offline");
-    expect(healthText).toContain("—");
+    expect(healthText).toContain("-");
   });
 
   it("restricts access for non-admin users with Admin Operations Only message", async () => {

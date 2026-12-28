@@ -1,9 +1,12 @@
 import {
   AlertTriangle,
+  ArrowRight,
   Briefcase,
   Building2,
   Calendar,
   Check,
+  CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
   ExternalLink,
@@ -16,13 +19,17 @@ import {
   FolderDown,
   Globe,
   History,
+  Inbox,
+  KeyRound,
   Landmark,
   Lock,
+  Mail,
   MapPin,
   Package,
   Play,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Target,
@@ -37,10 +44,13 @@ import {
 
 export type IconName =
   | "AlertTriangle"
+  | "ArrowRight"
   | "Briefcase"
   | "Building2"
   | "Calendar"
   | "Check"
+  | "CheckCircle2"
+  | "ChevronDown"
   | "Clock"
   | "Download"
   | "ExternalLink"
@@ -53,13 +63,17 @@ export type IconName =
   | "FolderDown"
   | "Globe"
   | "History"
+  | "Inbox"
+  | "KeyRound"
   | "Landmark"
   | "Lock"
+  | "Mail"
   | "MapPin"
   | "Package"
   | "Play"
   | "RefreshCw"
   | "Search"
+  | "SlidersHorizontal"
   | "Sparkles"
   | "Square"
   | "Target"
@@ -72,10 +86,13 @@ export type IconName =
 
 const ICONS: Record<IconName, IconNode> = {
   AlertTriangle,
+  ArrowRight,
   Briefcase,
   Building2,
   Calendar,
   Check,
+  CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
   ExternalLink,
@@ -88,13 +105,17 @@ const ICONS: Record<IconName, IconNode> = {
   FolderDown,
   Globe,
   History,
+  Inbox,
+  KeyRound,
   Landmark,
   Lock,
+  Mail,
   MapPin,
   Package,
   Play,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Target,

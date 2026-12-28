@@ -1119,3 +1119,348 @@
     text-align: left;
   }
 }
+
+/* ==========================================================================
+   PREMIUM PASS - Job Scraper layer
+   ========================================================================== */
+.kjs-shell {
+  gap: 16px;
+  max-width: 1100px;
+}
+
+.kjs-header.kjc-page-header {
+  margin-bottom: 0;
+}
+
+.kjs-target-banner {
+  padding: 12px 16px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.kjs-target-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  color: var(--accent);
+}
+
+.kjs-target-discipline {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.kjs-target-titles {
+  font-size: 12.5px;
+  color: var(--fg-3);
+}
+
+.kjs-guest-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 28px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.kjs-guest-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+}
+
+.kjs-guest-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.375rem, 2.2vw, 1.75rem);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  color: var(--fg);
+}
+
+.kjs-guest-text {
+  margin: 4px 0 0;
+  max-width: 56ch;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+
+.kjs-guest-actions {
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.kjs-guest-actions .kjs-btn {
+  min-height: 40px;
+}
+
+.kjs-card {
+  gap: 16px;
+  padding: 20px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.kjs-card-title {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+
+.kjs-card-hint {
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+.kjs-section-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+
+.kjs-portal-grid {
+  gap: 8px;
+}
+
+.kjs-portal-card {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: none;
+  color: var(--fg-2);
+}
+
+.kjs-portal-card:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  transform: none;
+  box-shadow: none;
+}
+
+.kjs-portal-card.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  box-shadow: none;
+}
+
+.kjs-portal-card.active .kjs-portal-icon {
+  color: var(--accent);
+}
+
+.kjs-portal-card .kjs-portal-name {
+  color: var(--fg);
+}
+
+.kjs-portal-tag,
+.kjs-pill-pro {
+  border-radius: 4px;
+  border-color: var(--border);
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+
+.kjs-portal-tag.pro,
+.kjs-pill-pro {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.kjs-time-pill {
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg-2);
+}
+
+.kjs-time-pill:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.kjs-time-pill.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+  box-shadow: none;
+}
+
+.kjs-status-row {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 0;
+  color: var(--fg-2);
+}
+
+.kjs-dot.running {
+  background: var(--green);
+  box-shadow: none;
+}
+
+.kjs-dot.idle {
+  background: var(--fg-3);
+}
+
+.kjs-dot.unknown {
+  background: var(--amber);
+}
+
+.kjs-activity-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.kjs-activity-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+
+.kjs-activity-tabs {
+  gap: 2px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.kjs-tab-btn {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg-2);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 550;
+  padding: 8px 10px;
+  box-shadow: none !important;
+}
+
+.kjs-tab-btn:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+
+.kjs-tab-btn.active {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+  background: transparent;
+}
+
+.kjs-log-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--fg-3);
+}
+
+.kjs-console-container {
+  background: var(--bg-sunken);
+  padding: 12px 16px;
+}
+
+.kjs-log {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.kjs-empty-title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.kjs-automation-card {
+  padding: 20px;
+}
+
+.kjs-automation-badge {
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  box-shadow: none;
+}
+
+@media (max-width: 767px) {
+  .kjs-shell {
+    gap: 12px;
+  }
+
+  .kjs-header.kjc-page-header .kjc-header-actions {
+    display: flex;
+  }
+
+  .kjs-header.kjc-page-header .kjc-header-actions .kjs-btn {
+    min-height: 44px;
+    width: 100%;
+  }
+
+  .kjs-guest-callout {
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px 16px;
+  }
+
+  .kjs-guest-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .kjs-guest-actions .kjs-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .kjs-card {
+    padding: 16px 14px;
+  }
+
+  .kjs-portal-card {
+    min-height: 56px;
+  }
+
+  .kjs-time-pill {
+    min-height: 44px;
+  }
+
+  .kjs-action-buttons {
+    flex-direction: column;
+  }
+
+  .kjs-action-buttons .kjs-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .kjs-tab-btn {
+    min-height: 44px;
+  }
+}

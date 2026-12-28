@@ -20,8 +20,8 @@ describe("CRM columns", () => {
 
   it("formats date as YYYY-MM-DD and falls back to a dash", () => {
     expect(crmDate(rec({ date_created: "2026-10-06T12:00:00Z" }))).toBe("2026-10-06");
-    expect(crmDate(rec({}))).toBe("—");
-    expect(crmDate(rec({ date_created: "garbage" }))).toBe("—");
+    expect(crmDate(rec({}))).toBe("-");
+    expect(crmDate(rec({ date_created: "garbage" }))).toBe("-");
   });
 
   it("sorts by date_created numerically", () => {

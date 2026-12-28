@@ -202,11 +202,11 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
         </div>
         <div class="kjc-header-actions">
           <button id="kjc-match-btn" type="button" class="kjc-btn kjc-btn-primary" title="Evaluate pending jobs with AI">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            ${renderIcon("Zap", { size: 14 })}
             Match with AI <span id="kjc-pending-badge" class="kjc-count-badge" hidden></span>
           </button>
-          <button id="kjc-scraper-btn" type="button" class="kjc-btn" title="Open Multi-Portal Scraper & Automated Discovery Console">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/></svg>
+          <button id="kjc-scraper-btn" type="button" class="kjc-btn" title="Open job discovery console">
+            ${renderIcon("Globe", { size: 14 })}
             Job Scraper
           </button>
         </div>
@@ -220,8 +220,11 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
             <select id="kjc-portal" title="Filter by job portal"></select>
           </label>
           <span class="kjc-counts" id="kjc-counts" aria-live="polite">Showing 0 of 0 jobs</span>
+          <button type="button" class="kjc-btn kjc-filter-toggle" id="kjc-jobs-filter-toggle" aria-expanded="false" aria-controls="kjc-jobs-filters">
+            ${renderIcon("SlidersHorizontal", { size: 14 })} Filters
+          </button>
         </div>
-        <div class="kjc-filters kjc-filters-panel kjc-jobs-filters">
+        <div class="kjc-filters kjc-filters-panel kjc-jobs-filters" id="kjc-jobs-filters">
           <div class="kjc-jobs-search">
             <span class="kjc-jobs-search-icon" aria-hidden="true">${renderIcon("Search", { size: 14 })}</span>
             <input id="kjc-q" type="search" placeholder="Search title, skill or company..." aria-label="Search jobs" />
@@ -297,6 +300,30 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
   const viewport = byId<HTMLDivElement>("kjc-viewport");
   const spacer = byId<HTMLDivElement>("kjc-spacer");
   const rowsEl = byId<HTMLDivElement>("kjc-rows");
+  const jobsPanel = root.querySelector<HTMLDivElement>("#jobs-panel");
+  const filterToggle = root.querySelector<HTMLButtonElement>("#kjc-jobs-filter-toggle");
+  const filtersPanel = root.querySelector<HTMLDivElement>("#kjc-jobs-filters");
+
+  filterToggle?.addEventListener("click", () => {
+    const open = !filtersPanel?.classList.contains("is-open");
+    filtersPanel?.classList.toggle("is-open", open);
+    filterToggle.setAttribute("aria-expanded", String(open));
+  });
+
+  function goToView(view: "overview" | "opportunities" | "applications" | "profile" | "scraper"): void {
+    const url = new URL(window.location.href);
+    const keep = new Set(["token", "verified"]);
+    for (const key of Array.from(url.searchParams.keys())) {
+      if (!keep.has(key)) url.searchParams.delete(key);
+    }
+    if (view !== "overview") url.searchParams.set("view", view);
+    window.history.pushState({}, "", url.toString());
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+
+  function isMobileCards(): boolean {
+    return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 640px)").matches;
+  }
 
   const drawer = createDrawer();
   const jobGenDrawer = createJobGenDrawer();
@@ -670,17 +697,25 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
   }
 
   function applyWindow(): void {
+    const mobileCards = isMobileCards();
+    rowsEl.classList.toggle("kjc-rows--cards", mobileCards);
     // Keep enough height for the empty state so its button and copy are never clipped.
-    viewport.style.setProperty("--kjc-rows-height", `${currentRows.length === 0 ? 320 : currentRows.length * ROW_HEIGHT}px`);
+    viewport.style.setProperty(
+      "--kjc-rows-height",
+      `${mobileCards && currentRows.length > 0 ? 0 : currentRows.length === 0 ? 320 : currentRows.length * ROW_HEIGHT}px`
+    );
     if (currentRows.length === 0) {
       spacer.style.height = "0px";
-      if (loadError) {
+      const zeroWorkspace = allJobs.length === 0 && (isGuest || !loadError);
+      if (loadError && !zeroWorkspace) {
         rowsEl.innerHTML = `
-          <div class="kjc-empty-state kjc-jobs-empty">
-            <span class="kjc-jobs-empty-icon" aria-hidden="true">${renderIcon("Search", { size: 20 })}</span>
+          <div class="kjc-empty-state kjc-jobs-empty kjc-jobs-error-panel" role="alert">
+            <span class="kjc-jobs-empty-icon" aria-hidden="true">${renderIcon("AlertTriangle", { size: 20 })}</span>
             <h3 class="kjc-jobs-empty-title">Could not load jobs</h3>
             <p class="kjc-jobs-empty-desc">${escapeHtml(loadError)}</p>
-            <button id="kjc-empty-retry" type="button" class="kjc-btn kjc-btn-primary">Retry</button>
+            <div class="kjc-empty-actions">
+              <button id="kjc-empty-retry" type="button" class="kjc-btn kjc-btn-primary">Retry</button>
+            </div>
           </div>
         `;
         rowsEl.querySelector<HTMLButtonElement>("#kjc-empty-retry")?.addEventListener("click", () => {
@@ -688,20 +723,70 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
         });
         return;
       }
-      const copy = emptyStateCopy();
       const hasFilters = hasNonFeedFilters();
+      if (zeroWorkspace) {
+        rowsEl.innerHTML = `
+          <div class="kjc-empty-state kjc-jobs-empty kjc-jobs-zero-panel">
+            <span class="kjc-eyebrow">Getting started</span>
+            <span class="kjc-jobs-empty-icon" aria-hidden="true">${renderIcon("Search", { size: 22 })}</span>
+            <h3 class="kjc-jobs-empty-title">${isGuest ? "Sign in to start finding roles" : "Add your first role"}</h3>
+            <p class="kjc-jobs-empty-desc">${
+              isGuest
+                ? "Sign in to load your match feed, run job discovery and save roles to your workspace."
+                : "Run job discovery on the Job Scraper to collect roles from connected portals, or upload your resume so matching can begin."
+            }</p>
+            <div class="kjc-empty-actions">
+              ${
+                isGuest
+                  ? `<button id="kjc-empty-signin" type="button" class="kjc-btn kjc-btn-primary">Sign in to start</button>
+                     <button id="kjc-empty-upload" type="button" class="kjc-btn">Upload resume</button>`
+                  : `<button id="kjc-empty-scraper" type="button" class="kjc-btn kjc-btn-primary">Run job discovery</button>
+                     <button id="kjc-empty-upload" type="button" class="kjc-btn">Upload resume</button>`
+              }
+            </div>
+            <div class="kjc-empty-sample" aria-label="Sample preview with fake data">
+              <div class="kjc-empty-sample-head">
+                <span>What roles look like here</span>
+                <span class="kjc-sample-badge">Sample preview · fake data</span>
+              </div>
+              <div class="kjc-empty-sample-row">
+                <span class="kjc-empty-sample-title">Example role · Sample GmbH</span>
+                <span class="kjc-empty-sample-meta">Sample City · 92% match</span>
+              </div>
+            </div>
+          </div>
+        `;
+        rowsEl.querySelector<HTMLButtonElement>("#kjc-empty-signin")?.addEventListener("click", () => {
+          document.querySelector<HTMLButtonElement>("#kjc-user-pill")?.click();
+        });
+        rowsEl.querySelector<HTMLButtonElement>("#kjc-empty-upload")?.addEventListener("click", () => goToView("profile"));
+        rowsEl.querySelector<HTMLButtonElement>("#kjc-empty-scraper")?.addEventListener("click", () => goToView("scraper"));
+        rowsEl.querySelector<HTMLButtonElement>("#kjc-empty-clear")?.addEventListener("click", () => resetAllFilters());
+        return;
+      }
+      const copy = emptyStateCopy();
       rowsEl.innerHTML = `
-        <div class="kjc-empty-state kjc-jobs-empty">
+        <div class="kjc-empty-state kjc-jobs-empty kjc-jobs-filtered-empty-panel">
           <span class="kjc-jobs-empty-icon" aria-hidden="true">${renderIcon("Search", { size: 20 })}</span>
           <h3 class="kjc-jobs-empty-title">${escapeHtml(copy.title)}</h3>
           <p class="kjc-jobs-empty-desc">${escapeHtml(copy.desc)}</p>
-          ${hasFilters ? `<button id="kjc-empty-clear" type="button" class="kjc-btn kjc-btn-primary">Clear all filters</button>` : ""}
+          ${hasFilters ? `<div class="kjc-empty-actions"><button id="kjc-empty-clear" type="button" class="kjc-btn kjc-btn-primary">Clear all filters</button></div>` : ""}
         </div>
       `;
       const emptyClear = rowsEl.querySelector<HTMLButtonElement>("#kjc-empty-clear");
       emptyClear?.addEventListener("click", () => {
         resetAllFilters();
       });
+      return;
+    }
+
+    if (mobileCards) {
+      spacer.style.height = "0px";
+      const fragment = document.createDocumentFragment();
+      for (let index = 0; index < currentRows.length; index += 1) {
+        fragment.appendChild(renderRow(currentRows[index], index));
+      }
+      rowsEl.replaceChildren(fragment);
       return;
     }
 
@@ -727,7 +812,6 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
     const row = element("div", "kjc-row");
     row.style.transform = `translateY(${index * ROW_HEIGHT}px)`;
     row.setAttribute("role", "row");
-
     const key = jobKey(job);
 
     const selectCell = element("div", "kjc-cell kjc-col-select");
@@ -743,6 +827,7 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
     selectCell.appendChild(checkbox);
 
     const titleCell = element("div", "kjc-cell kjc-col-title");
+    titleCell.dataset.label = "Role";
     const titleButton = element("button", "kjc-link-btn", String(job.title ?? ""));
     titleButton.type = "button";
     titleButton.title = String(job.title ?? "");
@@ -768,6 +853,7 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
     }
 
     const companyCell = element("div", "kjc-cell kjc-col-company");
+    companyCell.dataset.label = "Company";
     const compName = String(job.company ?? "");
     const companyAvatar = element("span", "kjc-row-avatar", (compName.trim().charAt(0) || "?").toUpperCase());
     companyAvatar.setAttribute("aria-hidden", "true");
@@ -775,13 +861,15 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
     nameSpan.title = compName;
     companyCell.append(companyAvatar, nameSpan);
 
-    const locText = String(job.location ?? "—");
+    const locText = String(job.location ?? "-");
     const locationCell = element("div", "kjc-cell kjc-col-location", locText);
-    if (locText && locText !== "—") {
+    locationCell.dataset.label = "Location";
+    if (locText && locText !== "-") {
       locationCell.title = locText;
     }
     
     const scoreCell = element("div", "kjc-cell kjc-col-score");
+    scoreCell.dataset.label = "Match";
     const numScore = Number(job.score ?? 0);
     if (isClosed) {
       const chip = element("span", "kjc-score-pill closed", numScore > 0 ? `${numScore}%` : "Closed");
@@ -792,12 +880,14 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
       const chip = element("span", `kjc-score-pill ${tier}`, `${numScore}%`);
       scoreCell.appendChild(chip);
     } else {
-      scoreCell.appendChild(element("span", "kjc-score-empty", "—"));
+      scoreCell.appendChild(element("span", "kjc-score-empty", "-"));
     }
 
-    const dateCell = element("div", "kjc-cell kjc-col-date", jobDate(job) || "—");
+    const dateCell = element("div", "kjc-cell kjc-col-date", jobDate(job) || "-");
+    dateCell.dataset.label = "Posted";
 
     const actionsCell = element("div", "kjc-cell kjc-col-actions");
+    actionsCell.dataset.label = "Actions";
     if (job.job_url) {
       const link = element("a", "kjc-link-btn", "Open ↗");
       link.href = String(job.job_url);
@@ -906,6 +996,19 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
     counts.textContent = hasActiveFilters
       ? `Showing ${currentRows.length} matching of ${pool.length} jobs`
       : `Showing ${currentRows.length} of ${pool.length} jobs`;
+
+    const hasNonFeed = hasNonFeedFilters();
+    const dateConstrained = Boolean(state.exact) || (Boolean(state.date) && state.date !== "all");
+    const zeroWorkspace = allJobs.length === 0 && (isGuest || !loadError);
+    const filteredEmpty = currentRows.length === 0 && !zeroWorkspace && !loadError && (hasNonFeed || dateConstrained || allJobs.length > 0);
+    const errored = Boolean(loadError) && !zeroWorkspace;
+    jobsPanel?.classList.toggle("kjc-jobs-zero", zeroWorkspace);
+    jobsPanel?.classList.toggle("kjc-jobs-error", errored);
+    jobsPanel?.classList.toggle("kjc-jobs-filtered-empty", filteredEmpty);
+    jobsPanel?.classList.toggle("kjc-jobs-has-rows", currentRows.length > 0);
+    if (matchBtn) matchBtn.disabled = currentRows.length === 0 || errored || zeroWorkspace;
+    if (filterToggle) filterToggle.disabled = currentRows.length === 0 || zeroWorkspace || errored;
+
     viewport.scrollTop = 0;
     applyWindow();
     updateSelectionUI();
@@ -1313,14 +1416,21 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
         return !portalNames.has(name.toLowerCase());
       });
 
-      datasetSelect.replaceChildren(
-        ...datasets.map((name) => {
-          const option = element("option");
-          option.value = name;
-          option.textContent = formatDatasetLabel(name);
-          return option;
-        }),
-      );
+      const datasetOptions = datasets.map((name) => {
+        const option = element("option");
+        option.value = name;
+        option.textContent = formatDatasetLabel(name);
+        return option;
+      });
+      if (datasetOptions.length === 0) {
+        const emptyOpt = element("option");
+        emptyOpt.value = "";
+        emptyOpt.disabled = true;
+        emptyOpt.selected = true;
+        emptyOpt.textContent = isGuest ? "Sign in to load feeds" : "No match feeds available";
+        datasetOptions.push(emptyOpt);
+      }
+      datasetSelect.replaceChildren(...datasetOptions);
       if (datasets.length > 0 && !datasets.includes(state.dataset)) {
         state.dataset = datasets[0];
       }
@@ -1400,7 +1510,7 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
   matchBtn.addEventListener("click", async () => {
     matchBtn.disabled = true;
     const originalText = matchBtn.innerHTML;
-    matchBtn.innerHTML = `${renderIcon("Sparkles", { size: 14 })} Matching...`;
+    matchBtn.innerHTML = `${renderIcon("Zap", { size: 14 })} Matching...`;
     setStatus("AI Matcher running in background. Evaluating pending jobs...", "info");
     try {
       await api.runMatcher({ max_age_days: 2 });

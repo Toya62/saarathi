@@ -24,7 +24,7 @@ export function getCurrentUser(): UserSession | null {
 }
 
 function getInitials(nameOrEmail: string): string {
-  if (!nameOrEmail) return "TP";
+  if (!nameOrEmail) return "S";
   const clean = nameOrEmail.replace(/[@._-]/g, " ").trim();
   const parts = clean.split(/\s+/).filter(Boolean);
   if (parts.length >= 2) {
@@ -54,7 +54,7 @@ export async function initAuthHeader(
     <div class="kjc-user-menu-wrapper" style="position:relative;display:inline-block;">
       <button type="button" class="kjc-user-pill-btn" id="kjc-user-pill" aria-haspopup="true" aria-expanded="false">
         <span class="kjc-user-avatar" id="kjc-user-avatar">
-          <span class="kjc-user-initials" id="kjc-user-initials">TP</span>
+          <span class="kjc-user-initials" id="kjc-user-initials">S</span>
         </span>
         <span class="kjc-user-name" id="kjc-user-name">Loading...</span>
         <span id="kjc-user-tier" class="kjc-tier-badge tier-pro" style="display:none;">PRO</span>
@@ -66,7 +66,7 @@ export async function initAuthHeader(
       <!-- Dropdown Menu (for logged in state) -->
       <div id="kjc-user-dropdown" class="kjc-user-dropdown" role="menu">
         <div class="kjc-user-dropdown-header">
-          <div class="kjc-user-dropdown-avatar" id="kjc-drop-avatar">TP</div>
+          <div class="kjc-user-dropdown-avatar" id="kjc-drop-avatar">S</div>
           <div class="kjc-user-dropdown-meta">
             <div id="kjc-drop-name" class="kjc-user-dropdown-name">Candidate</div>
             <div id="kjc-drop-email" class="kjc-user-dropdown-email">email@example.com</div>
@@ -191,6 +191,7 @@ export async function initAuthHeader(
         userTierEl.className = `kjc-tier-badge ${isPro ? "tier-pro" : "tier-free"}`;
         userTierEl.style.display = "inline-block";
         if (userCaretEl) userCaretEl.style.display = "inline-block";
+        userPill.classList.add("is-signed-in");
         userPill.setAttribute("aria-label", `${displayName} (${isPro ? "PRO" : "FREE"})`);
 
         dropAvatar.textContent = initials;
@@ -207,6 +208,7 @@ export async function initAuthHeader(
         userNameEl.textContent = "Sign In";
         userTierEl.style.display = "none";
         if (userCaretEl) userCaretEl.style.display = "none";
+        userPill.classList.remove("is-signed-in");
         userPill.setAttribute("aria-label", "Sign In");
         if (btnUpgrade) {
           btnUpgrade.style.display = "none";

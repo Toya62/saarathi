@@ -1,5 +1,6 @@
 /* ==========================================================================
-   Design Tokens — Warm Stone OKLCH, Dark-First, One Accent, Status-Only Color
+   Saarathi Design Tokens — Warm Paper, Ink, and Oxide Accent
+   Light + dark parity. Flat hairline surfaces. Status colours are semantic.
    ========================================================================== */
 
 :root,
@@ -7,127 +8,37 @@
 .dark {
   color-scheme: dark;
 
-  /* Deep ink-navy surfaces with calm hierarchy */
-  --bg: #0a0e15;
-  --bg-raised: #101724;
-  --bg-card: rgba(16, 23, 36, 0.82);
-  --bg-sunken: #070b11;
-  --bg-hover: #172233;
-
-  /* Subtle glass treatment, used sparingly */
-  --glass-blur: blur(14px);
-  --glass-blur-sm: blur(8px);
-  --glass-border: 1px solid rgba(148, 163, 184, 0.14);
-  --glass-border-glow: 1px solid rgba(79, 156, 249, 0.38);
-  --glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
-  --ambient-glow-blue: radial-gradient(ellipse 70% 100% at 50% 0%, rgba(59, 130, 246, 0.12) 0%, transparent 70%);
-  --ambient-glow-purple: radial-gradient(circle at top, rgba(99, 102, 241, 0.08) 0%, transparent 70%);
-
-  /* Typography */
-  --fg: #f1f5f9;
-  --fg-2: #c3cedd;
-  --fg-3: #8796a9;
-
-  /* Borders */
-  --border: rgba(148, 163, 184, 0.12);
-  --border-strong: rgba(148, 163, 184, 0.24);
-
-  /* One confident accent: calm azure */
-  --accent: #4f9cf9;
-  --accent-hover: #6cb0ff;
-  --accent-ink: #06101c;
-  --accent-on: #06101c;
-  --accent-soft: rgba(79, 156, 249, 0.12);
-  --accent-border: rgba(79, 156, 249, 0.32);
-  --accent-gradient: linear-gradient(135deg, #5da8ff 0%, #3b82f6 100%);
-  --accent-gradient-hover: linear-gradient(135deg, #78b8ff 0%, #4b8ff7 100%);
-
-  /* Status-only semantic colors */
-  --green: #34d399;
-  --green-soft: rgba(52, 211, 153, 0.12);
-  --green-border: rgba(52, 211, 153, 0.28);
-
-  --amber: #fbbf24;
-  --amber-soft: rgba(251, 191, 36, 0.12);
-  --amber-border: rgba(251, 191, 36, 0.28);
-
-  --red: #fb7185;
-  --red-soft: rgba(251, 113, 133, 0.12);
-  --red-border: rgba(251, 113, 133, 0.28);
-
-  --cyan: #38bdf8;
-  --cyan-soft: rgba(56, 189, 248, 0.12);
-  --cyan-border: rgba(56, 189, 248, 0.28);
-
-  --purple: #a78bfa;
-  --purple-soft: rgba(167, 139, 250, 0.12);
-  --purple-border: rgba(167, 139, 250, 0.28);
-
-  /* Spacing (4px base grid) */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-12: 48px;
-
-  /* Radii */
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius: 14px;
-  --radius-lg: 18px;
-  --radius-pill: 9999px;
-
-  /* Shadows (Dark Theme) */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-md: 0 8px 24px -6px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 20px 48px -12px rgba(0, 0, 0, 0.65);
-  --shadow: var(--shadow-md);
-  --card-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
-
-  /* Elevation / Layering (Z-Index) */
-  --z-base: 0;
-  --z-dropdown: 50;
-  --z-nav: 100;
-  --z-toast: 200;
-  --z-modal: 250;
-  --z-max: 9999;
-
-  /* Standard Content Max Width */
-  --content-max-width: 1240px;
-
-  /* Typography Scale */
-  --text-xs: 0.75rem;     /* 12px */
-  --text-sm: 0.8125rem;   /* 13px */
-  --text-md: 0.875rem;    /* 14px */
-  --text-base: 0.9375rem; /* 15px */
-  --text-lg: 1rem;        /* 16px */
-  --text-xl: 1.25rem;     /* 20px */
-  --text-display: 1.5rem; /* 24px */
-  --text-kpi: 2rem;       /* 32px */
-
-  /* Breakpoint Tokens */
-  --bp-sm: 480px;
-  --bp-md: 768px;
-  --bp-lg: 1024px;
-  --bp-xl: 1200px;
-
-  /* Typography Stacks (self-hosted via @fontsource) */
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-
-  /* Bridge legacy kjc tokens */
-  --bg-dark: var(--bg);
-  --bg-panel: var(--bg-raised);
-  --bg-card: var(--bg-raised);
-  --bg-elevated: var(--bg-hover);
+  /* Surfaces: warm espresso ink, not blue-black */
+  --bg: #12100d;
+  --bg-raised: #1a1713;
+  --bg-card: #171410;
+  --bg-sunken: #0c0a08;
+  --bg-hover: #24201a;
+  --bg-elevated: #201c16;
   --bg-input: var(--bg-sunken);
+  --bg-panel: var(--bg-raised);
+  --bg-dark: var(--bg);
+
+  /* Type */
+  --fg: #f4efe6;
+  --fg-2: #c9c0b2;
+  --fg-3: #a19888;
+
+  /* Hairlines */
+  --border: rgba(244, 239, 230, 0.13);
+  --border-strong: rgba(244, 239, 230, 0.26);
   --border-color: var(--border);
   --border-focus: var(--accent);
-  --text-primary: var(--fg);
-  --text-secondary: var(--fg-2);
-  --text-muted: var(--fg-3);
+
+  /* One restrained accent: oxide / terracotta */
+  --accent: #e28b6c;
+  --accent-hover: #f0a58a;
+  --accent-ink: #24120b;
+  --accent-on: #24120b;
+  --accent-soft: rgba(226, 139, 108, 0.14);
+  --accent-border: rgba(226, 139, 108, 0.38);
+  --accent-gradient: none;
+  --accent-gradient-hover: none;
   --accent-primary: var(--accent);
   --accent-primary-hover: var(--accent-hover);
   --accent-primary-soft: var(--accent-soft);
@@ -137,70 +48,202 @@
   --accent-warning-soft: var(--amber-soft);
   --accent-danger: var(--red);
   --accent-danger-soft: var(--red-soft);
-  --accent-brass: var(--amber);
-  --accent-brass-soft: var(--amber-soft);
+  --accent-brass: var(--accent);
+  --accent-brass-soft: var(--accent-soft);
+
+  /* Semantic status colours (kept apart from the accent) */
+  --green: #7bcfa6;
+  --green-soft: rgba(123, 207, 166, 0.13);
+  --green-border: rgba(123, 207, 166, 0.34);
+
+  --amber: #e3b25f;
+  --amber-soft: rgba(227, 178, 95, 0.13);
+  --amber-border: rgba(227, 178, 95, 0.34);
+
+  --red: #f2938b;
+  --red-soft: rgba(242, 147, 139, 0.13);
+  --red-border: rgba(242, 147, 139, 0.34);
+
+  /* Legacy info tokens: muted steel, never bright cyan */
+  --cyan: #9bbfc7;
+  --cyan-soft: rgba(155, 191, 199, 0.12);
+  --cyan-border: rgba(155, 191, 199, 0.3);
+
+  --purple: #c3a9c9;
+  --purple-soft: rgba(195, 169, 201, 0.12);
+  --purple-border: rgba(195, 169, 201, 0.3);
+
+  /* Stage visuals */
+  --stage-applied: var(--accent);
+  --stage-screening: var(--amber);
+  --stage-interview: var(--green);
+  --stage-offer: var(--green);
+  --stage-rejected: var(--red);
+
+  /* Spacing: 4 / 8 rhythm */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Radii: one quiet system */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 9999px;
+
+  /* Depth: cards stay flat; only menus, sheets and modals lift */
+  --shadow-sm: none;
+  --shadow-card: none;
+  --shadow-md: 0 14px 36px -14px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, 0.7);
+  --shadow: var(--shadow-md);
+  --card-highlight: none;
+  --glass-blur: none;
+  --glass-blur-sm: none;
+  --glass-border: 1px solid var(--border);
+  --glass-border-glow: 1px solid var(--accent-border);
+  --glass-highlight: none;
+  --ambient-glow-blue: none;
+  --ambient-glow-purple: none;
+
+  /* Elevation / layering */
+  --z-base: 0;
+  --z-dropdown: 50;
+  --z-nav: 100;
+  --z-toast: 200;
+  --z-modal: 250;
+  --z-max: 9999;
+
+  --content-max-width: 1240px;
+  --control-h: 36px;
+
+  /* Type scale */
+  --text-xs: 0.75rem;      /* 12 */
+  --text-sm: 0.8125rem;    /* 13 */
+  --text-md: 0.875rem;     /* 14 */
+  --text-base: 0.9375rem;  /* 15 */
+  --text-lg: 1.0625rem;    /* 17 */
+  --text-xl: 1.25rem;      /* 20 */
+  --text-2xl: 1.5rem;      /* 24 */
+  --text-3xl: 1.875rem;    /* 30 */
+  --text-display: 2.5rem;  /* 40 */
+  --text-kpi: 2.375rem;    /* 38 */
+
+  /* Breakpoints */
+  --bp-sm: 480px;
+  --bp-md: 768px;
+  --bp-lg: 1024px;
+  --bp-xl: 1200px;
+
+  /* Typography stacks (self-hosted via @fontsource) */
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Legacy bridge tokens */
+  --text-primary: var(--fg);
+  --text-secondary: var(--fg-2);
+  --text-muted: var(--fg-3);
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
 
-  /* Calm daylight surfaces: white cards on cool slate */
-  --bg: #f5f7fb;
-  --bg-raised: #ffffff;
-  --bg-sunken: #edf1f7;
-  --bg-hover: #e5eaf3;
+  /* Surfaces: warm paper, not cool slate */
+  --bg: #f5f1e8;
+  --bg-raised: #fffcf5;
+  --bg-card: #fffcf5;
+  --bg-sunken: #ece6da;
+  --bg-hover: #e6dfd2;
+  --bg-elevated: #f0ebe1;
+  --bg-input: var(--bg-sunken);
+  --bg-panel: var(--bg-raised);
+  --bg-dark: var(--bg);
 
-  --fg: #0b1220;
-  --fg-2: #334155;
-  --fg-3: #5b6b7f;
+  --fg: #1d1a15;
+  --fg-2: #4b4438;
+  --fg-3: #6d6456;
 
-  --border: rgba(15, 23, 42, 0.09);
-  --border-strong: rgba(15, 23, 42, 0.18);
+  --border: rgba(29, 26, 21, 0.13);
+  --border-strong: rgba(29, 26, 21, 0.26);
+  --border-color: var(--border);
+  --border-focus: var(--accent);
 
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --accent-ink: #ffffff;
-  --accent-on: #ffffff;
-  --accent-soft: rgba(37, 99, 235, 0.09);
-  --accent-border: rgba(37, 99, 235, 0.28);
-  --accent-gradient: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-  --accent-gradient-hover: linear-gradient(135deg, #4f8ff7 0%, #1d4ed8 100%);
+  --accent: #9a3d29;
+  --accent-hover: #7c2f1e;
+  --accent-ink: #fff9f2;
+  --accent-on: #fff9f2;
+  --accent-soft: rgba(154, 61, 41, 0.08);
+  --accent-border: rgba(154, 61, 41, 0.32);
+  --accent-gradient: none;
+  --accent-gradient-hover: none;
+  --accent-primary: var(--accent);
+  --accent-primary-hover: var(--accent-hover);
+  --accent-primary-soft: var(--accent-soft);
+  --accent-success: var(--green);
+  --accent-success-soft: var(--green-soft);
+  --accent-warning: var(--amber);
+  --accent-warning-soft: var(--amber-soft);
+  --accent-danger: var(--red);
+  --accent-danger-soft: var(--red-soft);
+  --accent-brass: var(--accent);
+  --accent-brass-soft: var(--accent-soft);
 
-  --green: #065f46;
-  --green-soft: rgba(5, 150, 105, 0.09);
-  --green-border: rgba(5, 150, 105, 0.28);
+  --green: #1e6a48;
+  --green-soft: rgba(30, 106, 72, 0.09);
+  --green-border: rgba(30, 106, 72, 0.3);
 
-  --amber: #b45309;
-  --amber-soft: rgba(217, 119, 6, 0.09);
-  --amber-border: rgba(217, 119, 6, 0.28);
+  --amber: #84560f;
+  --amber-soft: rgba(132, 86, 15, 0.09);
+  --amber-border: rgba(132, 86, 15, 0.3);
 
-  --red: #e11d48;
-  --red-soft: rgba(225, 29, 72, 0.09);
-  --red-border: rgba(225, 29, 72, 0.28);
+  --red: #a3352f;
+  --red-soft: rgba(163, 53, 47, 0.08);
+  --red-border: rgba(163, 53, 47, 0.3);
 
-  --cyan: #0e7490;
-  --cyan-soft: rgba(8, 145, 178, 0.09);
-  --cyan-border: rgba(8, 145, 178, 0.28);
+  --cyan: #3d5f69;
+  --cyan-soft: rgba(61, 95, 105, 0.09);
+  --cyan-border: rgba(61, 95, 105, 0.28);
 
-  --purple: #6d28d9;
-  --purple-soft: rgba(124, 58, 237, 0.09);
-  --purple-border: rgba(124, 58, 237, 0.28);
+  --purple: #6a4a6e;
+  --purple-soft: rgba(106, 74, 110, 0.08);
+  --purple-border: rgba(106, 74, 110, 0.28);
 
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 8px 24px -8px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.05);
-  --shadow-lg: 0 20px 44px -12px rgba(15, 23, 42, 0.16);
+  --stage-applied: var(--accent);
+  --stage-screening: var(--amber);
+  --stage-interview: var(--green);
+  --stage-offer: var(--green);
+  --stage-rejected: var(--red);
+
+  --shadow-sm: none;
+  --shadow-card: none;
+  --shadow-md: 0 14px 36px -14px rgba(29, 26, 21, 0.22);
+  --shadow-lg: 0 24px 60px -20px rgba(29, 26, 21, 0.3);
   --shadow: var(--shadow-md);
-  --card-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
-  --ambient-glow-blue: radial-gradient(ellipse 70% 100% at 50% 0%, rgba(37, 99, 235, 0.07) 0%, transparent 70%);
-  --glass-border: 1px solid rgba(15, 23, 42, 0.09);
-  --glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
+  --card-highlight: none;
+  --glass-blur: none;
+  --glass-blur-sm: none;
+  --glass-border: 1px solid var(--border);
+  --glass-highlight: none;
+  --ambient-glow-blue: none;
+  --ambient-glow-purple: none;
 }
 
-/* Global Accessibility Rules (WCAG 2.2 AA) */
+/* Global accessibility rules (WCAG 2.2 AA) */
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 button,
@@ -208,13 +251,21 @@ button,
 select,
 summary,
 input:not([type="checkbox"], [type="radio"]) {
-  min-height: 2rem;
+  min-height: 2.25rem;
 }
 
 @media (max-width: 767px) {
   button,
   [role="button"],
-  .kjc-nav-item {
+  select,
+  summary,
+  input:not([type="checkbox"], [type="radio"]),
+  .kjc-btn,
+  .kjc-nav-tab,
+  .kjc-icon-btn,
+  .kjc-mobile-nav-btn,
+  .kjc-ext-trigger-btn,
+  .kjc-link-btn {
     min-height: 44px;
   }
 }
@@ -229,4 +280,3 @@ input:not([type="checkbox"], [type="radio"]) {
     scroll-behavior: auto !important;
   }
 }
-

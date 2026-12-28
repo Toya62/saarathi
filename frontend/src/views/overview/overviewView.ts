@@ -6,7 +6,6 @@ import type { FunnelStatsResponse } from "../../api/types";
 import { escapeHtml } from "../../utils";
 import { renderKpiSkeletonStrip, renderWidgetSkeleton } from "../../ui/skeleton";
 import { renderOnboardingChecklist } from "../common/onboardingChecklist";
-import { openExtensionInstallModal } from "../common/extensionInstallModal";
 import {
   getGlobalDateRange,
   setGlobalDateRange,
@@ -79,6 +78,15 @@ export function buildStageRows(stats: FunnelStatsResponse): OverviewStageRow[] {
   ];
 }
 
+export function overviewHeading(
+  name?: string,
+  hour: number = new Date().getHours()
+): string {
+  const cleaned = (name || "").trim();
+  const isPlaceholder = /^your(\s+full)?\s+name$/i.test(cleaned) || cleaned.includes("@");
+  return cleaned && !isPlaceholder ? formatCandidateGreeting(cleaned, hour) : "Overview";
+}
+
 export async function mountOverviewView(root: HTMLElement): Promise<() => void> {
   const drawer = createDrawer();
 
@@ -88,13 +96,13 @@ export async function mountOverviewView(root: HTMLElement): Promise<() => void> 
         <div class="kjc-dash-title-group kjc-title-block">
           <span class="kjc-eyebrow">Workspace overview</span>
           <div class="kjc-dash-title-row">
-            <h1 id="kjc-overview-title">Pipeline Overview</h1>
+            <h1 id="kjc-overview-title">Overview</h1>
             <span class="kjc-health-pill kjc-health-pill--idle" id="kjc-health-pill" title="Live status from your pipeline data">
               <span class="kjc-health-dot"><span class="kjc-pulse-ring"></span></span>
               <span id="kjc-health-label">Checking pipeline…</span>
             </span>
           </div>
-          <p class="kjc-dash-subtitle" id="kjc-overview-subtitle">Priority actions, pipeline health, and key metrics in current period</p>
+          <p class="kjc-dash-subtitle" id="kjc-overview-subtitle">Your roles, applications and next steps in one place.</p>
         </div>
         <div class="kjc-dash-header-actions">
           <div id="kjc-overview-date-slot" class="kjc-dash-date-slot"></div>
@@ -105,9 +113,7 @@ export async function mountOverviewView(root: HTMLElement): Promise<() => void> 
         </div>
       </header>
 
-      <div id="kjc-hero-slot" class="kjc-dash-slot"></div>
-      <div id="kjc-onboarding-slot" class="kjc-dash-slot kjc-dash-slot--onboarding"></div>
-
+      <div id="kjc-overview-onboarding-slot" class="kjc-dash-slot kjc-dash-slot--onboarding" hidden></div>
       <div id="kjc-overview-content" class="kjc-dash-content">
         ${renderKpiSkeletonStrip(4)}
         <div class="kjc-dash-skeleton-row">${renderWidgetSkeleton(4, 38)}</div>
@@ -121,8 +127,13 @@ export async function mountOverviewView(root: HTMLElement): Promise<() => void> 
   const contentEl = root.querySelector<HTMLDivElement>("#kjc-overview-content")!;
   const refreshBtn = root.querySelector<HTMLButtonElement>("#kjc-overview-refresh");
   const titleEl = root.querySelector<HTMLHeadingElement>("#kjc-overview-title");
+  const subtitleEl = root.querySelector<HTMLParagraphElement>("#kjc-overview-subtitle");
   const healthPill = root.querySelector<HTMLSpanElement>("#kjc-health-pill");
   const healthLabel = root.querySelector<HTMLSpanElement>("#kjc-health-label");
+  const onboardingSlot = root.querySelector<HTMLDivElement>("#kjc-overview-onboarding-slot");
+
+  const DEFAULT_SUBTITLE = "Your roles, applications and next steps in one place.";
+  const ZERO_SUBTITLE = "Set up your workspace in three clear steps.";
 
   const setHealth = (state: "active" | "idle" | "error"): void => {
     if (!healthPill || !healthLabel) return;
@@ -151,10 +162,15 @@ export async function mountOverviewView(root: HTMLElement): Promise<() => void> 
   async function loadData(): Promise<void> {
     if (!contentEl) return;
     try {
+      contentEl.hidden = false;
       contentEl.innerHTML = `
         ${renderKpiSkeletonStrip(4)}
         <div class="kjc-dash-skeleton-row">${renderWidgetSkeleton(4, 38)}</div>
       `;
+      if (onboardingSlot) {
+        onboardingSlot.hidden = true;
+        onboardingSlot.innerHTML = "";
+      }
 
       const activeRange = getGlobalDateRange();
       const params: { start_date?: string | null; end_date?: string | null; days?: number | null } = {};
@@ -174,6 +190,8 @@ export async function mountOverviewView(root: HTMLElement): Promise<() => void> 
         stats = await api.funnelStats(params);
       } catch (err) {
         setHealth("error");
+        if (healthPill) healthPill.hidden = false;
+        if (subtitleEl) subtitleEl.textContent = DEFAULT_SUBTITLE;
         contentEl.innerHTML = `
           <div class="kjc-empty-state kjc-dash-error-state">
             <div class="kjc-empty-title">Could not load the overview</div>
@@ -187,101 +205,68 @@ export async function mountOverviewView(root: HTMLElement): Promise<() => void> 
 
       const candidateName = profile?.personal_info?.name;
       if (titleEl) {
-        titleEl.textContent = formatCandidateGreeting(candidateName);
+        titleEl.textContent = overviewHeading(candidateName);
       }
+
       const totalJobs = stats.counts?.total_jobs ?? 0;
-      const totalApplied = stats.counts?.total_applied ?? 0;
-      setHealth(totalJobs > 0 || totalApplied > 0 ? "active" : "idle");
+      const totalApproved = stats.counts?.total_approved ?? 0;
+      const totalApplied = stats.counts?.total_applied ?? (stats.stages?.applied ?? 0);
+      const readySubmitCount = stats.counts?.ready_to_submit_count ?? (stats.ready_to_submit?.length ?? 0);
+      const readyGenCount = stats.counts?.uncompiled_approved_count ?? (stats.ready_to_generate?.length ?? 0);
+      const isZeroWorkspace =
+        totalJobs === 0 &&
+        totalApproved === 0 &&
+        totalApplied === 0 &&
+        readySubmitCount === 0 &&
+        readyGenCount === 0;
+
+      if (isZeroWorkspace) {
+        setHealth("idle");
+        if (healthPill) healthPill.hidden = true;
+        if (dateSlot) dateSlot.hidden = true;
+        if (refreshBtn) refreshBtn.hidden = true;
+        if (subtitleEl) subtitleEl.textContent = ZERO_SUBTITLE;
+        contentEl.hidden = true;
+        contentEl.innerHTML = "";
+        if (onboardingSlot) {
+          onboardingSlot.hidden = false;
+          onboardingSlot.innerHTML = "";
+          const checklist = renderOnboardingChecklist(
+            {
+              hasCv: profile?.has_profile ?? false,
+              hasJobs: false,
+              hasMatchScore: false,
+              hasApplication: false,
+            },
+            {
+              onUploadCv: () => navigateToView("profile"),
+              onImportJobs: () => navigateToView("opportunities"),
+              onOpenQueue: () => navigateToView("applications"),
+              onConnectGmail: () => navigateToView("applications"),
+            }
+          );
+          if (checklist) onboardingSlot.appendChild(checklist);
+        }
+        return;
+      }
+
+      setHealth("active");
+      if (healthPill) healthPill.hidden = false;
+      if (dateSlot) dateSlot.hidden = false;
+      if (refreshBtn) refreshBtn.hidden = false;
+      if (subtitleEl) subtitleEl.textContent = DEFAULT_SUBTITLE;
+      if (onboardingSlot) {
+        onboardingSlot.hidden = true;
+        onboardingSlot.innerHTML = "";
+      }
+      contentEl.hidden = false;
 
       renderOverview(contentEl, stats, activeRange, drawer);
-
-      const renderHeroBanner = () => {
-        const slot = root.querySelector<HTMLElement>("#kjc-hero-slot");
-        if (!slot) return;
-        if (localStorage.getItem("kjc_hero_dismissed") === "true") {
-          slot.innerHTML = "";
-          return;
-        }
-        const hasCv = Boolean(profile?.has_profile);
-        const hasJobs = (stats.counts?.total_jobs ?? 0) > 0;
-        // Active users do not need a marketing banner. Keep a compact
-        // quick-start only while the workspace has no CV or no roles yet.
-        if (hasCv && hasJobs) {
-          slot.innerHTML = "";
-          return;
-        }
-
-        const title = hasCv ? "Your workspace is ready for the first discovery run" : "Start with your CV";
-        const desc = hasCv
-          ? "No roles are stored yet. Open the Job Scraper to run discovery, or adjust your profile to widen matches."
-          : "Upload and verify your CV so matching and application generation work from your verified facts.";
-
-        slot.innerHTML = `
-          <div class="kjc-card kjc-hero-card kjc-quick-start">
-            <button type="button" id="kjc-hero-dismiss" class="kjc-hero-dismiss" aria-label="Dismiss quick start" title="Dismiss quick start">${renderIcon("X", { size: 14 })}</button>
-            <div class="kjc-hero-body">
-              <div class="kjc-hero-icon" aria-hidden="true">${renderIcon("Sparkles", { size: 18 })}</div>
-              <div class="kjc-hero-copy">
-                <h2 class="kjc-hero-title">${escapeHtml(title)}</h2>
-                <p class="kjc-hero-desc">${escapeHtml(desc)}</p>
-              </div>
-              <div class="kjc-hero-actions">
-                ${
-                  hasCv
-                    ? `
-                  <button type="button" id="kjc-hero-btn-scraper" class="kjc-btn kjc-btn-primary kjc-btn-sm">Open Job Scraper</button>
-                  <button type="button" id="kjc-hero-btn-profile" class="kjc-btn kjc-btn-sm">Edit Profile</button>
-                `
-                    : `
-                  <button type="button" id="kjc-hero-btn-profile" class="kjc-btn kjc-btn-primary kjc-btn-sm">Upload &amp; Verify CV</button>
-                  <button type="button" id="kjc-hero-btn-opps" class="kjc-btn kjc-btn-sm">Browse Roles</button>
-                `
-                }
-                <button type="button" id="kjc-hero-btn-ext" class="kjc-btn kjc-btn-ghost kjc-btn-sm">Get Browser Extension ${renderIcon("Package", { size: 13 })}</button>
-              </div>
-            </div>
-          </div>
-        `;
-
-        slot.querySelector("#kjc-hero-dismiss")?.addEventListener("click", () => {
-          localStorage.setItem("kjc_hero_dismissed", "true");
-          slot.innerHTML = "";
-        });
-        slot.querySelector("#kjc-hero-btn-profile")?.addEventListener("click", () => navigateToView("profile"));
-        slot.querySelector("#kjc-hero-btn-opps")?.addEventListener("click", () => navigateToView("opportunities"));
-        slot.querySelector("#kjc-hero-btn-scraper")?.addEventListener("click", () => navigateToView("scraper"));
-        slot.querySelector("#kjc-hero-btn-ext")?.addEventListener("click", () => openExtensionInstallModal());
-      };
-
-      renderHeroBanner();
-
-      const onboardingSlot = root.querySelector<HTMLElement>("#kjc-onboarding-slot");
-      if (onboardingSlot) {
-        onboardingSlot.innerHTML = "";
-        const counts = stats.counts || { total_jobs: 0, total_approved: 0, total_applied: 0 };
-        const checklist = renderOnboardingChecklist(
-          {
-            hasCv: profile?.has_profile ?? false,
-            hasJobs: (counts.total_jobs || 0) > 0,
-            hasMatchScore: (counts.total_approved || 0) > 0,
-            hasApplication: (counts.total_applied || 0) > 0,
-          },
-          {
-            onUploadCv: () => navigateToView("profile"),
-            onImportJobs: () => navigateToView("opportunities"),
-            onOpenQueue: () => navigateToView("opportunities"),
-            onDismiss: () => {
-              onboardingSlot.replaceChildren();
-            },
-          }
-        );
-        if (checklist) onboardingSlot.appendChild(checklist);
-      }
     } catch (error) {
       setHealth("error");
       contentEl.innerHTML = `
         <div class="kjc-dash-error kjc-dash-error-state">
-          <div>Couldn't load overview metrics (${escapeHtml(String(error))}).</div>
+          <div>Could not load overview metrics (${escapeHtml(String(error))}).</div>
           <button type="button" class="kjc-dash-refresh-btn" id="kjc-overview-retry">Retry</button>
         </div>
       `;
@@ -335,22 +320,18 @@ export function renderOverview(
       <button type="button" class="kjc-kpi-card kjc-kpi-card--discovered" data-nav-view="opportunities" aria-label="Open Opportunities. ${counts.total_jobs.toLocaleString()} discovered roles.">
         <span class="kjc-kpi-header">
           <span class="kjc-kpi-label">Discovered Roles</span>
-          <span class="kjc-kpi-icon-chip" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          </span>
+          <span class="kjc-kpi-icon-chip" aria-hidden="true">${renderIcon("Search", { size: 15 })}</span>
         </span>
         <span class="kjc-kpi-num">${counts.total_jobs.toLocaleString()}</span>
         <span class="kjc-kpi-sub">${range.preset === "all" ? "Total roles in database" : `${(stats.counts?.total_jobs_all_time ?? counts.total_jobs).toLocaleString()} all time`}</span>
-        <span class="kjc-kpi-meter" aria-hidden="true"><span style="width: 100%"></span></span>
+        <span class="kjc-kpi-meter" aria-hidden="true"><span style="width: ${counts.total_jobs > 0 ? 100 : 0}%"></span></span>
         <span class="kjc-kpi-go">View roles <span aria-hidden="true">→</span></span>
       </button>
 
       <button type="button" class="kjc-kpi-card kjc-kpi-card--matches" data-nav-view="opportunities" aria-label="Open Opportunities. ${counts.total_approved.toLocaleString()} AI matches.">
         <span class="kjc-kpi-header">
           <span class="kjc-kpi-label">AI Matches</span>
-          <span class="kjc-kpi-icon-chip accent" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-          </span>
+          <span class="kjc-kpi-icon-chip" aria-hidden="true">${renderIcon("Target", { size: 15 })}</span>
         </span>
         <span class="kjc-kpi-num">${counts.total_approved.toLocaleString()}</span>
         <span class="kjc-kpi-sub">Fit score ≥ 80% · ${matchRate}% match rate</span>
@@ -361,9 +342,7 @@ export function renderOverview(
       <button type="button" class="kjc-kpi-card kjc-kpi-card--ready" data-nav-view="applications" data-nav-status="prepared" data-nav-date="all" aria-label="Open Applications. ${counts.ready_to_submit.toLocaleString()} ready to submit.">
         <span class="kjc-kpi-header">
           <span class="kjc-kpi-label">Ready to Submit</span>
-          <span class="kjc-kpi-icon-chip warning" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          </span>
+          <span class="kjc-kpi-icon-chip" aria-hidden="true">${renderIcon("FileText", { size: 15 })}</span>
         </span>
         <span class="kjc-kpi-num">${counts.ready_to_submit.toLocaleString()}</span>
         <span class="kjc-kpi-sub">Application materials ready</span>
@@ -374,9 +353,7 @@ export function renderOverview(
       <button type="button" class="kjc-kpi-card kjc-kpi-card--applied" data-nav-view="applications" data-nav-status="applied" data-nav-date="all" aria-label="Open Applications. ${counts.total_applied.toLocaleString()} marked as applied.">
         <span class="kjc-kpi-header">
           <span class="kjc-kpi-label">Marked as applied</span>
-          <span class="kjc-kpi-icon-chip success" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-          </span>
+          <span class="kjc-kpi-icon-chip" aria-hidden="true">${renderIcon("CheckCircle2", { size: 15 })}</span>
         </span>
         <span class="kjc-kpi-num">${counts.total_applied.toLocaleString()}</span>
         <span class="kjc-kpi-sub">Marked as sent in your CRM (your own record, not proof of delivery)</span>
@@ -405,9 +382,9 @@ export function renderOverview(
               readySubmit.length === 0
                 ? `
                 <div class="kjc-empty-state">
-                  <div class="kjc-empty-icon" aria-hidden="true">✓</div>
+                  <div class="kjc-empty-icon" aria-hidden="true">${renderIcon("Check", { size: 18 })}</div>
                   <div class="kjc-empty-title">All caught up</div>
-                  <div class="kjc-empty-sub">No pending applications waiting to be submitted.</div>
+                  <div class="kjc-empty-sub">No applications are waiting for review.</div>
                 </div>`
                 : readySubmit
                     .slice(0, 5)
@@ -517,7 +494,7 @@ export function renderOverview(
                         <div class="kjc-dash-item-title" title="${escapeHtml(j.title || "")}">${escapeHtml(j.title || "Job")}</div>
                         <div class="kjc-dash-item-sub">${escapeHtml(j.company || "")}${j.location ? ` · ${escapeHtml(String(j.location))}` : ""}</div>
                       </div>
-                      <span class="kjc-score-pill ${Number(j.score ?? 0) >= 80 ? "hi" : Number(j.score ?? 0) >= 60 ? "md" : "lo"}" title="AI fit score">${j.score != null ? `${j.score}%` : "—"}</span>
+                      <span class="kjc-score-pill ${Number(j.score ?? 0) >= 80 ? "hi" : Number(j.score ?? 0) >= 60 ? "md" : "lo"}" title="AI fit score">${j.score != null ? `${j.score}%` : "-"}</span>
                       <button type="button" class="kjc-dash-action-btn kjc-overview-review-btn" data-query="${escapeHtml(j.title || j.company || "")}" data-id="${escapeHtml(String(j.id || ""))}" aria-label="Review ${escapeHtml(j.title || "Job")}">Review ↗</button>
                     </div>
                   `

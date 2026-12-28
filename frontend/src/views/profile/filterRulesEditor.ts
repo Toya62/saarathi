@@ -86,7 +86,7 @@ export function renderFilterRulesEditor(
             <div class="kjc-section-title">
               ${renderIcon("Target", { size: 16 })}
               <span>Discovery &amp; AI matching rules</span>
-              ${isAutoTuned ? `<span class="kjc-autotune-badge">${renderIcon("Sparkles", { size: 11 })} AI Auto-Tuned from Resume</span>` : ""}
+              ${isAutoTuned ? `<span class="kjc-autotune-badge">${renderIcon("Zap", { size: 11 })} AI Auto-Tuned from Resume</span>` : ""}
             </div>
             <p class="kjc-section-desc">
               ${rules.discipline ? `Active discipline: <strong>${escapeHtml(rules.discipline)}</strong>. ` : ""}Discovery and AI matching use these rules. Edit the tags, or use Auto-Tune to infer them from your CV.
@@ -94,7 +94,7 @@ export function renderFilterRulesEditor(
           </div>
           <div class="kjc-rule-actions">
             <button type="button" id="kjc-auto-tune-rules-btn" class="kjc-btn">
-              ${renderIcon("Sparkles", { size: 13 })} Auto-Tune from Resume
+              ${renderIcon("Zap", { size: 13 })} Auto-Tune from Resume
             </button>
             <button type="button" id="kjc-save-rules-btn" class="kjc-btn kjc-btn-primary">
               Save Filter Rules

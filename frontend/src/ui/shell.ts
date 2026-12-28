@@ -64,13 +64,13 @@ export function mountAppShell(root: HTMLElement, opts: ShellOptions): ShellHandl
       (item) => !item.adminOnly || isAdmin || initialCanonical === "system"
     );
 
-  const renderNavTabsHtml = (current: string) =>
+  const renderNavTabsHtml = (current: string, mobile = false) =>
     getVisibleWorkspaces()
       .map(
         (item) => `
       <button
         type="button"
-        class="kjc-nav-tab${current === item.id ? " active" : ""}"
+        class="kjc-nav-tab${current === item.id && !mobile ? " active" : ""}"
         data-view="${item.id}"${current === item.id ? ' aria-current="page"' : ""}
       >
         <span class="kjc-nav-icon" aria-hidden="true">${renderIcon(item.icon, { size: 15 })}</span>
@@ -113,7 +113,7 @@ export function mountAppShell(root: HTMLElement, opts: ShellOptions): ShellHandl
               class="kjc-ext-trigger-btn"
               id="kjc-ext-trigger"
               aria-label="Install browser extension"
-              title="Download & install Sarathi Chrome Extension"
+              title="Install the Saarathi browser extension"
             >
               <span aria-hidden="true" style="display:inline-flex;align-items:center;">${renderIcon("Package", { size: 14 })}</span>
               <span class="kjc-ext-label">Extension</span>
@@ -142,8 +142,14 @@ export function mountAppShell(root: HTMLElement, opts: ShellOptions): ShellHandl
 
       <div class="kjc-mobile-menu hidden" id="kjc-mobile-menu">
         <nav class="kjc-mobile-nav" id="kjc-mobile-nav" role="navigation" aria-label="Mobile workspaces">
-          ${renderNavTabsHtml(initialCanonical)}
+          ${renderNavTabsHtml(initialCanonical, true)}
         </nav>
+        <div class="kjc-mobile-menu-foot">
+          <button type="button" class="kjc-mobile-ext-btn" id="kjc-mobile-ext">
+            <span aria-hidden="true" class="kjc-mobile-ext-icon">${renderIcon("Package", { size: 16 })}</span>
+            <span>Install browser extension</span>
+          </button>
+        </div>
       </div>
 
       <main class="kjc-app-main" id="kjc-view-container" tabindex="-1"></main>
@@ -181,7 +187,8 @@ export function mountAppShell(root: HTMLElement, opts: ShellOptions): ShellHandl
     activeCanonical = canonicalView(view);
     navButtons.forEach((btn) => {
       const active = btn.dataset.view === activeCanonical;
-      btn.classList.toggle("active", active);
+      const inMobileNav = Boolean(btn.closest(".kjc-mobile-nav"));
+      btn.classList.toggle("active", active && !inMobileNav);
       if (active) {
         btn.setAttribute("aria-current", "page");
       } else {
@@ -196,7 +203,7 @@ export function mountAppShell(root: HTMLElement, opts: ShellOptions): ShellHandl
   const setAdmin = (adminStatus: boolean) => {
     isAdmin = adminStatus;
     if (topbarNav) topbarNav.innerHTML = renderNavTabsHtml(activeCanonical);
-    if (mobileNav) mobileNav.innerHTML = renderNavTabsHtml(activeCanonical);
+    if (mobileNav) mobileNav.innerHTML = renderNavTabsHtml(activeCanonical, true);
     bindNavButtons();
   };
 
@@ -246,9 +253,11 @@ export function mountAppShell(root: HTMLElement, opts: ShellOptions): ShellHandl
     if (iconSpan) iconSpan.innerHTML = next === "dark" ? sunSvg : moonSvg;
   });
 
-  const extBtn = root.querySelector<HTMLButtonElement>("#kjc-ext-trigger");
-  extBtn?.addEventListener("click", () => {
-    openExtensionInstallModal();
+  root.querySelectorAll<HTMLButtonElement>("#kjc-ext-trigger, #kjc-mobile-ext").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      closeMobileMenu();
+      openExtensionInstallModal();
+    });
   });
 
   return {
