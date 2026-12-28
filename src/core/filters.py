@@ -108,7 +108,8 @@ NON_FULLTIME_TITLE_PAT = re.compile(
     r"|abschlussarbeit|bachelor\s*arbeit|master\s*arbeit"
     # Bug 3 fix: English PhD/research roles were not caught
     r"|doctoral\b|dissertation\b|research\s+associate\b"
-    r"|phd\s+(position|role|fellowship|scholarship)|interim\b|freelance\b|freiberuflich\b)\b",
+    r"|phd\s+(position|role|fellowship|scholarship)|promotion\b|interim\b|freelance\b|freiberuflich\b"
+    r"|unsolicited\s+application|initiative\s+application|open\s+application|initiativbewerbung|spontanbewerbung)\b",
     re.IGNORECASE,
 )
 # ── CS relevance pattern (built from filter_config.yml) ──────────────────────
@@ -131,6 +132,7 @@ HIGH_EXP_PATTERNS = [
     r"[5-9]\s*(to|-|\u2013|bis)\s*1[0-9]\s*jahre?\s+(berufserfahrung|erfahrung|erfahrungen)",
     r"mindestens\s+[5-9]\+?\s*jahre?\s+erfahrung",
     r"minimum\s+[5-9]\+?\s*years?\s+experience",
+    r"\b[5-9]\+?\s*(?:years?|jahre?)\s+(?:of\s+)?(?:professional\s+|relevant\s+|work\s+)?(?:experience|berufserfahrung)\b",
 ]
 
 # Patterns that explicitly allow English AS AN ALTERNATIVE to German.
@@ -225,8 +227,8 @@ if _hard_terms:
         r"verhandlungssicher.{0,20}deutsch" if _c1_like else r"(?!x)x",
         r"verhandlungssichere\s+deutschkenntnisse" if _c1_like else r"(?!x)x",
         r"interview.{0,20}deutsch" if _c1_like else r"(?!x)x",
-        rf"deutsch\s+auf\s+({_hard_terms})\s+niveau",
-        rf"deutschkenntnisse\s+auf\s+({_hard_terms})\s+niveau",
+        rf"deutsch\s+auf\s+({_hard_terms})(?:[\s\-]+niveau)?\b",
+        rf"deutschkenntnisse\s+auf\s+({_hard_terms})(?:[\s\-]+niveau)?\b",
         rf"sprachkenntnisse.{{0,15}}deutsch(?:(?!englisch|english).){{0,20}}({_hard_terms})",
         r"pr\u00e4sentationssichere?\s+deutsch" if _c1_like else r"(?!x)x",
         rf"mindestens\s+(?:{_c1c2_terms})\b(?!\s*(?:kenntnisse\s+)?(?:in\s+|im\s+)?(?:englisch|english))" if _c1c2_terms else r"(?!x)x",

@@ -33,7 +33,7 @@ _TRACKING_PREFIXES = (
 _TRACKING_EXACT = {
     "ref", "source", "trk", "src", "refid", "trackingid", "origin", "client",
     "context", "sender", "feature", "ved", "ei", "sei", "cv_source",
-    "position", "seat", "page", "currentjobid", "job_id",
+    "position", "seat", "page", "currentjobid", "job_id", "lang",
 }
 
 # Vital job IDs in query strings that MUST be preserved for identification
