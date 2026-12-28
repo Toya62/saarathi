@@ -126,7 +126,7 @@ def auto_generate_approved_applications(
     print(f"{'='*60}\n")
 
     from src.generators.paths import format_ats_notes
-    from src.core.dedup import canonical_job_url, normalize_company_name
+    from src.core.dedup import canonical_job_url, normalize_company_entity
     candidate_profile = None
     if user_id > 1:
         from src.db.database import get_user_profile
@@ -145,7 +145,7 @@ def auto_generate_approved_applications(
         score = row[6]
 
         canon_u = canonical_job_url(url)
-        norm_comp = normalize_company_name(company)
+        norm_comp = normalize_company_entity(company)
         norm_title_prefix = " ".join(title.lower().split())[:24]
         if canon_u and canon_u in seen_urls:
             logger.info(f"Skipping duplicate canonical URL in auto_generate batch: {title} @ {company}")
