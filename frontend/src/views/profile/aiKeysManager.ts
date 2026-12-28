@@ -16,7 +16,7 @@ export async function renderAiKeysManager(container: HTMLElement): Promise<void>
     <section class="kjc-dash-section kjc-ai-keys-card" aria-label="AI API keys">
       <div class="kjc-keys-head">
         <div>
-          <div class="kjc-section-title">${renderIcon("Sparkles", { size: 16 })} <span>AI API Keys (Bring Your Own Key)</span></div>
+          <div class="kjc-section-title">${renderIcon("KeyRound", { size: 16 })} <span>AI API Keys (Bring Your Own Key)</span></div>
           <p class="kjc-section-desc">
             Add your own Gemini API key for unlimited evaluations. Your key is stored encrypted and sent only to Google for your requests.
           </p>
@@ -121,7 +121,7 @@ async function refreshAiKeysView(container: HTMLElement): Promise<void> {
       <div class="kjc-byok-card">
         <div class="kjc-byok-card-head">
           <div class="kjc-byok-provider">
-            ${renderIcon("Sparkles", { size: 15 })}
+            ${renderIcon("KeyRound", { size: 15 })}
             <strong>Google Gemini</strong>
             <span class="kjc-provider-chip">Default Provider</span>
           </div>

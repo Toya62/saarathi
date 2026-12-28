@@ -163,6 +163,7 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
     date: urlParams.get("date") || (isLifecycleStatus ? "all" : initial.date || "today"),
   };
   let statusFilter = statusParam;
+  const isGuest = !getAuthToken();
   let allRecords: TrackerRecord[] = [];
   let currentRecords: TrackerRecord[] = [];
   let loadError = "";
@@ -198,10 +199,13 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
             Export Batch (ZIP)
           </button>
           <span class="kjc-counts" id="kjc-counts">Showing 0 of 0 applications</span>
+          <button type="button" class="kjc-btn kjc-filter-toggle" id="kjc-crm-filter-toggle" aria-expanded="false" aria-controls="kjc-crm-filters">
+            ${renderIcon("SlidersHorizontal", { size: 14 })} Filters
+          </button>
         </div>
       </header>
       <div class="kjc-crm-stage-summary" id="kjc-crm-stage-summary" role="group" aria-label="Filter applications by stage"></div>
-      <div class="kjc-filters kjc-filters-panel">
+      <div class="kjc-filters kjc-filters-panel" id="kjc-crm-filters">
         <input id="kjc-q" type="search" placeholder="Company, position, notes..." aria-label="Search applications" />
         <input id="kjc-loc" type="search" placeholder="Location..." aria-label="Filter by location" />
         <select id="kjc-status-filter" aria-label="Filter by status"></select>
@@ -268,6 +272,31 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
   const spacer = byId<HTMLDivElement>("kjc-spacer");
   const rowsEl = byId<HTMLDivElement>("kjc-rows");
   const stageSummaryEl = byId<HTMLDivElement>("kjc-crm-stage-summary");
+  const exportBtn = root.querySelector<HTMLButtonElement>("#kjc-export-batch");
+  const crmPanel = root.querySelector<HTMLDivElement>("#crm-panel");
+  const filterToggle = root.querySelector<HTMLButtonElement>("#kjc-crm-filter-toggle");
+  const filtersPanel = root.querySelector<HTMLDivElement>("#kjc-crm-filters");
+
+  filterToggle?.addEventListener("click", () => {
+    const open = !filtersPanel?.classList.contains("is-open");
+    filtersPanel?.classList.toggle("is-open", open);
+    filterToggle.setAttribute("aria-expanded", String(open));
+  });
+
+  function isMobileCards(): boolean {
+    return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 640px)").matches;
+  }
+
+  function goToView(view: "overview" | "opportunities" | "applications" | "profile" | "scraper"): void {
+    const url = new URL(window.location.href);
+    const keep = new Set(["token", "verified"]);
+    for (const key of Array.from(url.searchParams.keys())) {
+      if (!keep.has(key)) url.searchParams.delete(key);
+    }
+    if (view !== "overview") url.searchParams.set("view", view);
+    window.history.pushState({}, "", url.toString());
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
 
   gridHead.style.display = "grid";
   gridHead.style.gridTemplateColumns = CRM_GRID_TEMPLATE;
@@ -488,7 +517,7 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
           }
         }
       } else if (action.action === "copy") {
-        const prompt = selectedRecords.map(r => `${r.company} - ${r.position} (${r.status || "—"})`).join("\n");
+        const prompt = selectedRecords.map(r => `${r.company} - ${r.position} (${r.status || "-"})`).join("\n");
         await navigator.clipboard.writeText(prompt);
         statusEl.textContent = `Copied ${selectedRecords.length} record(s) to clipboard.`;
       } else if (action.action === "dismiss") {
@@ -527,18 +556,31 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
   // --- rendering ---------------------------------------------------------
 
   function applyWindow(): void {
+    const mobileCards = isMobileCards();
+    rowsEl.classList.toggle("kjc-rows--cards", mobileCards);
     // Keep enough height for the empty or error state so copy and buttons are never clipped.
-    viewport.style.setProperty("--kjc-rows-height", `${currentRecords.length === 0 ? 320 : currentRecords.length * CRM_ROW_HEIGHT}px`);
+    viewport.style.setProperty(
+      "--kjc-rows-height",
+      `${mobileCards && currentRecords.length > 0 ? 0 : currentRecords.length === 0 ? 320 : currentRecords.length * CRM_ROW_HEIGHT}px`
+    );
     gridEl.classList.toggle("kjc-grid--empty", currentRecords.length === 0);
     if (currentRecords.length === 0) {
       spacer.style.height = "0px";
-      if (loadError) {
+      const activeFilters: string[] = [];
+      if (state.loc) activeFilters.push(`location "${escapeHtml(state.loc)}"`);
+      if (state.q) activeFilters.push(`query "${escapeHtml(state.q)}"`);
+      if (statusFilter && statusFilter !== "all") activeFilters.push(`status "${escapeHtml(statusFilter)}"`);
+      const hasActiveFilter = activeFilters.length > 0;
+      const zeroWorkspace = allRecords.length === 0 && (isGuest || (!loadError && !hasActiveFilter));
+      if (loadError && !zeroWorkspace) {
         rowsEl.innerHTML = `
           <div class="kjc-empty-state kjc-crm-empty" role="alert">
-            <div class="kjc-crm-empty-icon" aria-hidden="true">${renderIcon("FileText", { size: 22 })}</div>
+            <div class="kjc-crm-empty-icon" aria-hidden="true">${renderIcon("AlertTriangle", { size: 22 })}</div>
             <h3>Could not load applications</h3>
             <p>${escapeHtml(loadError)}</p>
-            <button id="kjc-crm-empty-retry" type="button" class="kjc-btn kjc-btn-primary">Retry</button>
+            <div class="kjc-empty-actions">
+              <button id="kjc-crm-empty-retry" type="button" class="kjc-btn kjc-btn-primary">Retry</button>
+            </div>
           </div>
         `;
         rowsEl.querySelector("#kjc-crm-empty-retry")?.addEventListener("click", () => {
@@ -549,30 +591,76 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
         });
         return;
       }
-      const activeFilters: string[] = [];
-      if (state.loc) activeFilters.push(`location "${escapeHtml(state.loc)}"`);
-      if (state.q) activeFilters.push(`query "${escapeHtml(state.q)}"`);
-      if (statusFilter && statusFilter !== "all") activeFilters.push(`status "${escapeHtml(statusFilter)}"`);
+      if (zeroWorkspace) {
+        rowsEl.innerHTML = `
+          <div class="kjc-empty-state kjc-crm-empty kjc-crm-zero-panel">
+            <span class="kjc-eyebrow">Getting started</span>
+            <div class="kjc-crm-empty-icon" aria-hidden="true">${renderIcon("FileText", { size: 22 })}</div>
+            <h3>${isGuest ? "Sign in to track your applications" : "No applications yet"}</h3>
+            <p>${
+              isGuest
+                ? "Sign in to see every application you prepare, submit and follow up in one review queue."
+                : "Browse Opportunities to find a role, generate your application, then track every stage here."
+            }</p>
+            <div class="kjc-empty-actions">
+              ${
+                isGuest
+                  ? `<button id="kjc-crm-empty-signin" type="button" class="kjc-btn kjc-btn-primary">Sign in to start</button>
+                     <button id="kjc-crm-empty-upload" type="button" class="kjc-btn">Upload resume</button>`
+                  : `<button id="kjc-crm-empty-opportunities" type="button" class="kjc-btn kjc-btn-primary">Browse Opportunities</button>
+                     <button id="kjc-crm-empty-upload" type="button" class="kjc-btn">Upload resume</button>`
+              }
+            </div>
+            <div class="kjc-empty-sample" aria-label="Sample preview with fake data">
+              <div class="kjc-empty-sample-head">
+                <span>What your pipeline looks like here</span>
+                <span class="kjc-sample-badge">Sample preview · fake data</span>
+              </div>
+              <div class="kjc-empty-sample-row">
+                <span class="kjc-empty-sample-title">Example role · Sample GmbH</span>
+                <span class="kjc-empty-sample-meta">Sample City · Applied</span>
+              </div>
+            </div>
+          </div>
+        `;
+        rowsEl.querySelector("#kjc-crm-empty-signin")?.addEventListener("click", () => {
+          document.querySelector<HTMLButtonElement>("#kjc-user-pill")?.click();
+        });
+        rowsEl.querySelector("#kjc-crm-empty-opportunities")?.addEventListener("click", () => goToView("opportunities"));
+        rowsEl.querySelector("#kjc-crm-empty-upload")?.addEventListener("click", () => goToView("profile"));
+        return;
+      }
 
       const hasTotalRecords = allRecords.length > 0;
-      const activeText = activeFilters.length > 0
+      const activeText = hasActiveFilter
         ? `No applications matching ${activeFilters.join(" and ")}`
         : (hasTotalRecords ? "No tracked applications match your filters" : "No tracked applications yet");
-      const subText = hasTotalRecords
+      const subText = hasTotalRecords || hasActiveFilter
         ? 'Try clearing active filters or switching the date window to "All Time".'
-        : 'Generate or submit applications from Opportunities to track your pipeline here.';
+        : "Generate or submit applications from Opportunities to track your pipeline here.";
 
       rowsEl.innerHTML = `
-        <div class="kjc-empty-state kjc-crm-empty">
-          <div class="kjc-crm-empty-icon" aria-hidden="true">${renderIcon("FileText", { size: 22 })}</div>
+        <div class="kjc-empty-state kjc-crm-empty kjc-crm-filtered-empty-panel">
+          <div class="kjc-crm-empty-icon" aria-hidden="true">${renderIcon("Search", { size: 22 })}</div>
           <h3>${activeText}</h3>
           <p>${subText}</p>
-          ${hasTotalRecords || activeFilters.length > 0 ? `<button id="kjc-crm-empty-clear" type="button" class="kjc-btn kjc-btn-primary">Clear all filters</button>` : ""}
+          ${hasTotalRecords || hasActiveFilter ? `<div class="kjc-empty-actions"><button id="kjc-crm-empty-clear" type="button" class="kjc-btn kjc-btn-primary">Clear all filters</button></div>` : ""}
         </div>
       `;
       rowsEl.querySelector("#kjc-crm-empty-clear")?.addEventListener("click", () => clearButton.click());
       return;
     }
+
+    if (mobileCards) {
+      spacer.style.height = "0px";
+      const fragment = document.createDocumentFragment();
+      for (let index = 0; index < currentRecords.length; index += 1) {
+        fragment.appendChild(renderRow(currentRecords[index], index));
+      }
+      rowsEl.replaceChildren(fragment);
+      return;
+    }
+
     const viewportHeight = viewport.clientHeight || DEFAULT_VIEWPORT_HEIGHT;
     const visibleCount = Math.max(1, Math.ceil(viewportHeight / CRM_ROW_HEIGHT));
     const totalHeight = currentRecords.length * CRM_ROW_HEIGHT;
@@ -616,6 +704,7 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
     selectCell.appendChild(checkbox);
 
     const positionCell = element("div", "kjc-cell kjc-col-title");
+    positionCell.dataset.label = "Role";
     const posText = String(record.position || "");
     const titleButton = element("button", "kjc-link-btn", posText);
     titleButton.type = "button";
@@ -624,6 +713,7 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
     positionCell.appendChild(titleButton);
 
     const companyCell = element("div", "kjc-cell kjc-col-company");
+    companyCell.dataset.label = "Company";
     const compText = String(record.company || "");
     const nameSpan = element("span", "kjc-comp-name", compText);
     if (compText) nameSpan.title = compText;
@@ -631,13 +721,14 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
 
     // Native <select>: always visible, never clipped by the virtualized viewport.
     const statusCell = element("div", "kjc-cell kjc-col-status kjc-status-cell");
+    statusCell.dataset.label = "Stage";
     const current = String(record.status || "").trim();
     const statusSelect = element("select", "kjc-status-select");
     statusSelect.setAttribute("aria-label", `Status for ${record.company} - ${record.position}`);
     const options: string[] = [...STATUS_OPTIONS];
     if (current && !options.some((o) => o.toLowerCase() === current.toLowerCase())) options.unshift(current);
     if (!current) {
-      const blank = element("option", undefined, "— set status —");
+      const blank = element("option", undefined, "Set status");
       blank.value = "";
       statusSelect.appendChild(blank);
     }
@@ -669,8 +760,10 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
     statusCell.appendChild(statusSelect);
 
     const dateCell = element("div", "kjc-cell kjc-col-date", crmDate(record));
+    dateCell.dataset.label = "Date";
 
     const applyCell = element("div", "kjc-cell kjc-col-link");
+    applyCell.dataset.label = "Link";
     if (record.job_url) {
       const link = element("a", "kjc-link-btn");
       link.innerHTML = `Apply ${renderIcon("ExternalLink", { size: 12 })}`;
@@ -679,10 +772,11 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
       link.rel = "noopener noreferrer";
       applyCell.appendChild(link);
     } else {
-      applyCell.textContent = "—";
+      applyCell.textContent = "-";
     }
 
     const filesCell = element("div", "kjc-cell kjc-col-actions");
+    filesCell.dataset.label = "Files";
     if (record.cv_pdf_path) {
       const pdfLink = element("a", "kjc-file-icon");
       pdfLink.innerHTML = renderIcon("FileText", { size: 15 });
@@ -934,6 +1028,17 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
     counts.textContent = hasActiveFilters
       ? `Showing ${currentRecords.length} matching of ${allRecords.length} applications`
       : `Showing ${currentRecords.length} of ${allRecords.length} applications`;
+    const activeFiltering = Boolean(state.q || state.loc || state.exact || (statusFilter && statusFilter !== "all"));
+    const zeroWorkspace = allRecords.length === 0 && (isGuest || (!loadError && !activeFiltering));
+    const errored = Boolean(loadError) && !isGuest && !zeroWorkspace;
+    const filteredEmpty = currentRecords.length === 0 && !zeroWorkspace && !errored;
+    crmPanel?.classList.toggle("kjc-crm-zero", zeroWorkspace);
+    crmPanel?.classList.toggle("kjc-crm-error", errored);
+    crmPanel?.classList.toggle("kjc-crm-filtered-empty", filteredEmpty);
+    crmPanel?.classList.toggle("kjc-crm-has-rows", currentRecords.length > 0);
+    if (exportBtn) exportBtn.disabled = currentRecords.length === 0;
+    if (filterToggle) filterToggle.disabled = currentRecords.length === 0 || zeroWorkspace || errored;
+
     if (!keepScroll && viewMode === "table") viewport.scrollTop = 0;
     if (viewMode === "table") {
       applyWindow();

@@ -72,6 +72,24 @@ export function mountResumeUploader(
 
         <div id="kjc-upload-error" class="kjc-upload-error" role="alert" hidden></div>
       </div>
+
+      <aside class="kjc-upload-sample" aria-label="Sample parsed profile preview with fake data">
+        <div class="kjc-sample-preview-head">
+          <span class="kjc-sample-preview-title">What we build for you</span>
+          <span class="kjc-sample-badge">Sample preview · fake data</span>
+        </div>
+        <div class="kjc-upload-sample-card">
+          <div class="kjc-upload-sample-name">Sample Candidate</div>
+          <div class="kjc-upload-sample-role">Sample Title · Example GmbH · 4 years</div>
+          <div class="kjc-upload-sample-chips">
+            <span>Skill one</span><span>Skill two</span><span>Skill three</span>
+          </div>
+          <div class="kjc-upload-sample-row"><span>Education</span><span>Sample University · M.Sc.</span></div>
+          <div class="kjc-upload-sample-row"><span>Target titles</span><span>Sample role · Sample specialist</span></div>
+          <div class="kjc-upload-sample-row"><span>Discovery rules</span><span>Sample location · Remote friendly</span></div>
+        </div>
+        <p class="kjc-sample-preview-note">Fake data shows the profile sections we extract from your PDF: experience, education, skills, target titles and matching rules.</p>
+      </aside>
     </div>
   `;
 

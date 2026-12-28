@@ -1,4 +1,4 @@
-import { openExtensionInstallModal } from "./extensionInstallModal";
+import { renderIcon } from "../../ui/icons";
 
 export interface ActivationState {
   hasCv: boolean;
@@ -11,112 +11,150 @@ export interface OnboardingHandlers {
   onUploadCv: () => void;
   onImportJobs: () => void;
   onOpenQueue: () => void;
-  onDismiss: () => void;
+  onConnectGmail?: () => void;
 }
 
-const DISMISSED_KEY = "kjc_onboarding_dismissed";
+interface GuidedStep {
+  id: string;
+  title: string;
+  desc: string;
+  actionLabel: string;
+  done: boolean;
+  optional?: boolean;
+  icon: "Upload" | "Briefcase" | "Mail" | "Search";
+  onClick: () => void;
+}
 
+/**
+ * One guided first-run path for an empty workspace:
+ * 1) upload resume, 2) add a first role, 3) connect Gmail (optional).
+ * No dismiss: the empty workspace always has a clear next step.
+ */
 export function renderOnboardingChecklist(
   state: ActivationState,
   handlers: OnboardingHandlers
 ): HTMLElement | null {
-  if (localStorage.getItem(DISMISSED_KEY) === "true") {
-    return null;
-  }
-
-  const allDone = state.hasCv && state.hasJobs && state.hasMatchScore && state.hasApplication;
-  if (allDone) {
-    return null;
-  }
-
-  const steps = [
+  const steps: GuidedStep[] = [
     {
-      num: 1,
+      id: "resume",
+      title: "Upload your resume",
+      desc: "We extract your experience, skills and target titles from your CV.",
+      actionLabel: state.hasCv ? "Resume added" : "Upload resume",
       done: state.hasCv,
-      title: "Upload your CV",
-      desc: "Anchor AI matching and PDF generation in your verified profile.",
-      actionLabel: state.hasCv ? "Done" : "Go to Profile",
+      icon: "Upload",
       onClick: handlers.onUploadCv,
     },
     {
-      num: 2,
+      id: "role",
+      title: "Add your first role",
+      desc: "Find a role in Opportunities or run job discovery on the Job Scraper.",
+      actionLabel: state.hasJobs ? "Role added" : "Find your first role",
       done: state.hasJobs,
-      title: "Discover active engineering opportunities",
-      desc: "Explore verified job matches across 10 job portals.",
-      actionLabel: state.hasJobs ? "Done" : "Browse Opportunities",
+      icon: "Briefcase",
       onClick: handlers.onImportJobs,
     },
     {
-      num: 3,
-      done: state.hasMatchScore,
-      title: "Review your first AI match score",
-      desc: "See why a role fits and what gaps to bridge.",
-      actionLabel: state.hasMatchScore ? "Done" : "Open Queue",
-      onClick: handlers.onOpenQueue,
-    },
-    {
-      num: 4,
-      done: state.hasApplication,
-      title: "Log your first application",
-      desc: "Compile tailored CV + Cover Letter and track it in Pipeline.",
-      actionLabel: state.hasApplication ? "Done" : "Open Queue",
-      onClick: handlers.onOpenQueue,
+      id: "gmail",
+      title: "Connect Gmail",
+      desc: "Optional. Bring interview invites and replies into one review queue.",
+      actionLabel: "Open Gmail sync",
+      done: false,
+      optional: true,
+      icon: "Mail",
+      onClick: handlers.onConnectGmail ?? handlers.onOpenQueue,
     },
   ];
 
-  const completedCount = steps.filter((s) => s.done).length;
-  const progressPercent = Math.round((completedCount / steps.length) * 100);
+  const required = steps.filter((step) => !step.optional);
+  const completedCount = required.filter((step) => step.done).length;
+  const nextStep = required.find((step) => !step.done);
+  const activeId = nextStep?.id || "gmail";
+
   const wrap = document.createElement("section");
-  wrap.className = "kjc-panel-card";
-  wrap.setAttribute("aria-label", "Getting started checklist");
+  wrap.className = "kjc-onboarding-panel";
+  wrap.setAttribute("aria-labelledby", "kjc-onboarding-title");
 
   wrap.innerHTML = `
-    <div class="kjc-panel-head" style="gap: 8px; flex-wrap: wrap;">
-      <h2>Getting started (${completedCount} of ${steps.length})</h2>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <button type="button" class="kjc-btn kjc-btn-sm kjc-open-ext-guide">Get Extension</button>
-        <button type="button" class="kjc-btn kjc-btn-ghost kjc-btn-sm kjc-dismiss-checklist">Dismiss</button>
+    <div class="kjc-onboarding-main">
+      <header class="kjc-onboarding-head">
+        <span class="kjc-eyebrow">Getting started</span>
+        <h2 id="kjc-onboarding-title">Start with three clear steps</h2>
+        <p>Upload your resume, add your first role, then connect Gmail if you want replies in one queue. You can do these in any order.</p>
+        <p class="kjc-onboarding-count">${completedCount} of ${required.length} required steps complete</p>
+      </header>
+
+      <ol class="kjc-onboarding-steps">
+        ${steps
+          .map((step, index) => {
+            const isActive = step.id === activeId;
+            const stateClass = step.done ? " is-done" : step.optional ? " is-optional" : isActive ? " is-active" : "";
+            const marker = step.done
+              ? renderIcon("Check", { size: 16 })
+              : step.optional
+                ? renderIcon("Mail", { size: 16 })
+                : String(index + 1);
+            return `
+          <li class="kjc-onboarding-step${stateClass}" data-step="${step.id}">
+            <span class="kjc-onboarding-marker" aria-hidden="true">${marker}</span>
+            <div class="kjc-onboarding-step-body">
+              <div class="kjc-onboarding-step-title-row">
+                <h3>${step.title}</h3>
+                ${step.optional ? `<span class="kjc-optional-tag">Optional</span>` : ""}
+                ${step.done ? `<span class="kjc-done-tag">${renderIcon("Check", { size: 12 })} Done</span>` : ""}
+              </div>
+              <p>${step.desc}</p>
+              ${
+                step.done
+                  ? ""
+                  : `<button type="button" class="kjc-btn ${isActive ? "kjc-btn-primary" : ""} kjc-onboarding-action" data-step-action="${step.id}">
+                      ${step.actionLabel}
+                      <span aria-hidden="true" class="kjc-onboarding-action-icon">${renderIcon(step.icon, { size: 14 })}</span>
+                    </button>`
+              }
+            </div>
+          </li>`;
+          })
+          .join("")}
+      </ol>
+    </div>
+
+    <aside class="kjc-sample-preview" aria-label="Sample pipeline preview with fake data">
+      <div class="kjc-sample-preview-head">
+        <span class="kjc-sample-preview-title">Sample pipeline</span>
+        <span class="kjc-sample-badge">Sample preview · fake data</span>
       </div>
-    </div>
-    <div class="kjc-onboarding-progress" role="progressbar" aria-valuenow="${progressPercent}" aria-valuemin="0" aria-valuemax="100" aria-label="Onboarding progress">
-      <div class="kjc-onboarding-bar" style="width: ${progressPercent}%;"></div>
-    </div>
-    <ol class="kjc-onboarding-grid">
-      ${steps
-        .map(
-          (s) => `
-        <li class="kjc-check-step${s.done ? " done" : ""}">
-          <span class="kjc-step-badge" aria-hidden="true">${s.done ? "✓" : s.num}</span>
-          <div class="kjc-step-content">
-            <div class="kjc-step-title">${s.title}</div>
-            <div class="kjc-step-desc">${s.desc}</div>
-            ${!s.done ? `<button type="button" class="kjc-link-btn kjc-step-btn" data-step="${s.num}">${s.actionLabel} →</button>` : ""}
-          </div>
-        </li>
-      `
-        )
-        .join("")}
-    </ol>
+      <div class="kjc-sample-preview-rows" aria-hidden="true">
+        <div class="kjc-sample-preview-row">
+          <span>Discovered roles</span>
+          <span class="kjc-sample-preview-count">24</span>
+          <span class="kjc-sample-preview-track"><span style="width:100%"></span></span>
+        </div>
+        <div class="kjc-sample-preview-row">
+          <span>AI matches</span>
+          <span class="kjc-sample-preview-count">6</span>
+          <span class="kjc-sample-preview-track"><span style="width:25%"></span></span>
+        </div>
+        <div class="kjc-sample-preview-row">
+          <span>Applied</span>
+          <span class="kjc-sample-preview-count">2</span>
+          <span class="kjc-sample-preview-track"><span style="width:8%"></span></span>
+        </div>
+        <div class="kjc-sample-preview-row">
+          <span>Interview</span>
+          <span class="kjc-sample-preview-count">1</span>
+          <span class="kjc-sample-preview-track"><span style="width:4%"></span></span>
+        </div>
+      </div>
+      <p class="kjc-sample-preview-note">Fake counts show how a role moves from discovery to interview. Your real pipeline appears here after your first application.</p>
+    </aside>
   `;
 
-  wrap.querySelector(".kjc-open-ext-guide")?.addEventListener("click", () => {
-    openExtensionInstallModal();
-  });
-
-  wrap.querySelector(".kjc-dismiss-checklist")?.addEventListener("click", () => {
-    localStorage.setItem(DISMISSED_KEY, "true");
-    wrap.remove();
-    handlers.onDismiss();
-  });
-
-  wrap.querySelectorAll<HTMLButtonElement>(".kjc-step-btn").forEach((btn) => {
+  wrap.querySelectorAll<HTMLButtonElement>("[data-step-action]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const stepNum = Number(btn.dataset.step);
-      const match = steps.find((s) => s.num === stepNum);
-      match?.onClick();
+      const step = steps.find((item) => item.id === btn.dataset.stepAction);
+      step?.onClick();
     });
   });
 
   return wrap;
 }
-

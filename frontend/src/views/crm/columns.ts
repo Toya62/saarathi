@@ -36,9 +36,9 @@ export function crmCreated(record: TrackerRecord): string {
 
 export function crmDate(record: TrackerRecord): string {
   const raw = crmCreated(record);
-  if (!raw) return "—";
+  if (!raw) return "-";
   const time = new Date(raw).getTime();
-  return Number.isNaN(time) ? "—" : new Date(time).toISOString().slice(0, 10);
+  return Number.isNaN(time) ? "-" : new Date(time).toISOString().slice(0, 10);
 }
 
 export function crmSortValue(record: TrackerRecord, sort: CrmSortKey): string | number {

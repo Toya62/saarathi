@@ -2,10 +2,13 @@ import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
+import "@fontsource/fraunces/500.css";
+import "@fontsource/fraunces/600.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "./app.css";
+import "./styles/premium.css";
 
 import { api, setAuthToken } from "./api/client";
 import { invalidateJobsCache } from "./events";
@@ -138,7 +141,7 @@ const mountView = async (view: ViewMode): Promise<void> => {
   viewContainer.style.transition = "none";
   viewContainer.style.opacity = "1";
   viewContainer.style.transform = "translateY(0)";
-  viewContainer.innerHTML = renderViewSkeleton();
+  viewContainer.innerHTML = renderViewSkeleton(canonical);
 
   if (canonical === "overview") {
     const cleanup = await import("./views/overview/overviewView").then(({ mountOverviewView }) =>

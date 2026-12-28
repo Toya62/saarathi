@@ -278,7 +278,7 @@ export async function mountScraperView(root: HTMLElement): Promise<void> {
   };
 
   root.innerHTML = `
-    <div class="kjs-shell">
+    <div class="kjs-shell${isGuest ? " kjs-shell--guest" : ""}">
       <header class="kjs-header kjc-page-header">
         <div class="kjc-title-block">
           <span class="kjc-eyebrow">Job discovery</span>
@@ -292,7 +292,7 @@ export async function mountScraperView(root: HTMLElement): Promise<void> {
         </div>
       </header>
 
-      <div class="kjs-target-banner" id="kjs-target-banner">
+      <div class="kjs-target-banner" id="kjs-target-banner" ${isGuest ? "hidden" : ""}>
         <span class="kjs-target-icon" aria-hidden="true">${renderIcon("Target", { size: 16 })}</span>
         <div class="kjs-target-info">
           <div class="kjs-target-discipline" id="kjs-display-discipline">${
@@ -358,7 +358,7 @@ export async function mountScraperView(root: HTMLElement): Promise<void> {
               ${renderIcon("Play", { size: 14 })} Run Discovery
             </button>
             <button id="kjs-match" type="button" class="kjs-btn secondary">
-              ${renderIcon("Sparkles", { size: 14 })} Match with AI
+              ${renderIcon("Zap", { size: 14 })} Match with AI
             </button>
           </div>
 
@@ -378,7 +378,7 @@ export async function mountScraperView(root: HTMLElement): Promise<void> {
         </div>
       </section>
 
-      <section class="kjs-card kjs-activity-card">
+      <section class="kjs-card kjs-activity-card" ${isGuest ? "hidden" : ""}>
         <div class="kjs-activity-header">
           <div class="kjs-activity-tabs${isAdmin ? "" : " kjs-activity-tabs--single"}" role="tablist" aria-label="Run activity">
             <button id="kjs-tab-history" class="kjs-tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="kjs-console-container">
@@ -391,7 +391,7 @@ export async function mountScraperView(root: HTMLElement): Promise<void> {
               ${renderIcon("Terminal", { size: 13 })} Scraper log
             </button>
             <button id="kjs-tab-matcher" class="kjs-tab-btn" type="button" role="tab" aria-selected="false" aria-controls="kjs-console-container">
-              ${renderIcon("Sparkles", { size: 13 })} AI matcher log
+              ${renderIcon("Zap", { size: 13 })} AI matcher log
             </button>`
                 : ""
             }
@@ -483,6 +483,10 @@ export async function mountScraperView(root: HTMLElement): Promise<void> {
     guestBox.hidden = !isGuest;
     runCard.hidden = isGuest;
     automationCard.hidden = isGuest;
+    const targetBanner = root.querySelector<HTMLElement>(".kjs-target-banner");
+    const activityCard = root.querySelector<HTMLElement>(".kjs-activity-card");
+    if (targetBanner) targetBanner.hidden = isGuest;
+    if (activityCard) activityCard.hidden = isGuest;
   }
 
   // Switch to Candidate Profile tab
@@ -570,7 +574,7 @@ export async function mountScraperView(root: HTMLElement): Promise<void> {
       matchButton.disabled = matcherStopPending;
       matchButton.title = "Stop the running AI matcher";
     } else {
-      matchButton.innerHTML = `${renderIcon("Sparkles", { size: 14 })} Match with AI`;
+      matchButton.innerHTML = `${renderIcon("Zap", { size: 14 })} Match with AI`;
       matchButton.classList.add("secondary");
       matchButton.classList.remove("danger");
       matchButton.disabled = false;

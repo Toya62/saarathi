@@ -84,7 +84,7 @@ export function mountAiCopilotDialog(
     <section class="kjc-dash-section kjc-copilot-card" aria-label="AI career copilot">
       <div class="kjc-copilot-header">
         <span class="kjc-copilot-badge">
-          ${renderIcon("Sparkles", { size: 12 })} AI Career Copilot
+          ${renderIcon("Zap", { size: 12 })} AI Career Copilot
         </span>
         <span class="kjc-copilot-status-tag">Profile match active</span>
       </div>

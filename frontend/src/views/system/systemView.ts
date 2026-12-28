@@ -173,7 +173,7 @@ function formatMetric(value: unknown): string {
       : typeof value === "string" && value.trim() !== ""
         ? Number(value)
         : NaN;
-  return Number.isFinite(num) ? num.toLocaleString("en-US") : "—";
+  return Number.isFinite(num) ? num.toLocaleString("en-US") : "-";
 }
 
 function healthLoadingHtml(): string {
@@ -232,7 +232,7 @@ function healthCardsHtml(health: SystemHealth | null | undefined): string {
     </div>
 
     <div class="kjc-sys-health-card">
-      <span class="kjc-sys-health-icon" aria-hidden="true">${renderIcon("Sparkles", { size: 16 })}</span>
+      <span class="kjc-sys-health-icon" aria-hidden="true">${renderIcon("CheckCircle2", { size: 16 })}</span>
       <div class="kjc-sys-health-info">
         <span class="kjc-sys-health-label">Pending evaluations</span>
         <span class="kjc-sys-health-value">${escapeHtml(formatMetric(db.pending_evaluations))}</span>
@@ -262,10 +262,10 @@ function healthErrorHtml(error: unknown): string {
 
 function sourcesStatsHtml(summary: SourceSummary | null): string {
   const items = [
-    { label: "Portals", value: summary ? String(summary.portals) : "—" },
-    { label: "Jobs indexed", value: summary ? summary.totalJobs.toLocaleString("en-US") : "—" },
-    { label: "Active", value: summary ? String(summary.active) : "—" },
-    { label: "Restricted", value: summary ? String(summary.restricted) : "—" },
+    { label: "Portals", value: summary ? String(summary.portals) : "-" },
+    { label: "Jobs indexed", value: summary ? summary.totalJobs.toLocaleString("en-US") : "-" },
+    { label: "Active", value: summary ? String(summary.active) : "-" },
+    { label: "Restricted", value: summary ? String(summary.restricted) : "-" },
   ];
   return items
     .map(

@@ -1,41 +1,54 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderOnboardingChecklist } from "./onboardingChecklist";
 
-describe("activation checklist", () => {
+describe("guided onboarding checklist", () => {
   beforeEach(() => localStorage.clear());
 
-  it("renders 4 activation steps and hides once dismissed", () => {
+  it("renders one guided path with three steps and a labelled sample preview", () => {
     const el = renderOnboardingChecklist(
       { hasCv: true, hasJobs: false, hasMatchScore: false, hasApplication: false },
-      { onUploadCv: () => {}, onImportJobs: () => {}, onOpenQueue: () => {}, onDismiss: () => {} }
-    );
-    expect(el?.querySelectorAll(".kjc-check-step").length).toBe(4);
-    expect(el?.querySelectorAll(".kjc-check-step.done").length).toBe(1);
-
-    el?.querySelector<HTMLButtonElement>(".kjc-dismiss-checklist")?.click();
-    expect(localStorage.getItem("kjc_onboarding_dismissed")).toBe("true");
-  });
-
-  it("renders Astryx progress bar with percentage width and step badges", () => {
-    const el = renderOnboardingChecklist(
-      { hasCv: true, hasJobs: true, hasMatchScore: false, hasApplication: false },
-      { onUploadCv: () => {}, onImportJobs: () => {}, onOpenQueue: () => {}, onDismiss: () => {} }
+      { onUploadCv: () => {}, onImportJobs: () => {}, onOpenQueue: () => {}, onConnectGmail: () => {} }
     );
     expect(el).not.toBeNull();
-    const progress = el?.querySelector<HTMLDivElement>(".kjc-onboarding-bar");
-    expect(progress).not.toBeNull();
-    expect(progress?.style.width).toBe("50%");
-    expect(el?.querySelectorAll(".kjc-step-badge").length).toBe(4);
+    expect(el?.querySelectorAll(".kjc-onboarding-step").length).toBe(3);
+    expect(el?.querySelectorAll(".kjc-onboarding-step.is-done").length).toBe(1);
+    expect(el?.textContent).toContain("Upload your resume");
+    expect(el?.textContent).toContain("Add your first role");
+    expect(el?.textContent).toContain("Connect Gmail");
+    expect(el?.textContent).toContain("Optional");
+    expect(el?.querySelector(".kjc-sample-badge")?.textContent).toContain("Sample preview");
+    expect(el?.querySelector(".kjc-sample-preview")?.getAttribute("aria-label")).toContain("fake data");
+    expect(el?.querySelector(".kjc-dismiss-checklist")).toBeNull();
   });
 
-  it("returns null when already dismissed in localStorage", () => {
-    localStorage.setItem("kjc_onboarding_dismissed", "true");
+  it("shows the next required step as active and wires each action", () => {
+    const onUploadCv = vi.fn();
+    const onImportJobs = vi.fn();
+    const onConnectGmail = vi.fn();
     const el = renderOnboardingChecklist(
       { hasCv: false, hasJobs: false, hasMatchScore: false, hasApplication: false },
-      { onUploadCv: () => {}, onImportJobs: () => {}, onOpenQueue: () => {}, onDismiss: () => {} }
+      { onUploadCv, onImportJobs, onOpenQueue: () => {}, onConnectGmail }
     );
-    expect(el).toBeNull();
+    expect(el?.querySelector('[data-step="resume"]')?.classList.contains("is-active")).toBe(true);
+    expect(el?.querySelector('[data-step="gmail"]')?.classList.contains("is-optional")).toBe(true);
+
+    el?.querySelector<HTMLButtonElement>('[data-step-action="resume"]')?.click();
+    el?.querySelector<HTMLButtonElement>('[data-step-action="role"]')?.click();
+    el?.querySelector<HTMLButtonElement>('[data-step-action="gmail"]')?.click();
+    expect(onUploadCv).toHaveBeenCalledTimes(1);
+    expect(onImportJobs).toHaveBeenCalledTimes(1);
+    expect(onConnectGmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("advances to the role step once a resume exists and never hides the path", () => {
+    localStorage.setItem("kjc_onboarding_dismissed", "true");
+    const el = renderOnboardingChecklist(
+      { hasCv: true, hasJobs: false, hasMatchScore: false, hasApplication: false },
+      { onUploadCv: () => {}, onImportJobs: () => {}, onOpenQueue: () => {} }
+    );
+    expect(el).not.toBeNull();
+    expect(el?.querySelector('[data-step="role"]')?.classList.contains("is-active")).toBe(true);
+    expect(el?.textContent).toContain("1 of 2 required steps complete");
   });
 });
-
