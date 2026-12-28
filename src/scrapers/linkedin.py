@@ -75,6 +75,40 @@ def extract_job_id(url_or_id: str) -> str | None:
         return m2.group(1)
     return None
 
+def _parse_relative_posted_time(text: str, now: datetime | None = None) -> tuple[str, float | None]:
+    """Parse LinkedIn guest 'posted-time-ago__text' (EN/DE) into (YYYY-MM-DD, age_hours)."""
+    if not text:
+        return "", None
+    raw = " ".join(text.lower().split())
+    ref = now or datetime.now(tz=timezone.utc)
+    if any(k in raw for k in ("just now", "gerade", "heute", "today")):
+        return ref.strftime("%Y-%m-%d"), 0.5
+
+    m = re.search(
+        r"(\d+)\+?\s*(minute|minutes|min|hour|hours|stunde|stunden|day|days|tag|tage|tagen|week|weeks|woche|wochen|month|months|monat|monate|monaten)",
+        raw,
+    )
+    if not m:
+        return "", None
+    val = int(m.group(1))
+    unit = m.group(2)
+    if unit.startswith(("min",)):
+        hours = val / 60.0
+    elif unit.startswith(("hour", "stunde")):
+        hours = float(val)
+    elif unit.startswith(("day", "tag")):
+        hours = val * 24.0
+    elif unit.startswith(("week", "woche")):
+        hours = val * 24.0 * 7.0
+    elif unit.startswith(("month", "monat")):
+        hours = val * 24.0 * 30.0
+    else:
+        return "", None
+
+    posted_dt = ref - timedelta(hours=hours)
+    return posted_dt.strftime("%Y-%m-%d"), hours
+
+
 def fetch_single_job_details(job_url: str, session: requests.Session | None = None) -> dict:
     jid = extract_job_id(job_url)
     if not jid:
@@ -158,11 +192,29 @@ def fetch_single_job_details(job_url: str, session: requests.Session | None = No
         desc_el = soup.find("div", class_="show-more-less-html__markup")
         desc_md = md(str(desc_el)).strip() if desc_el else ""
 
+        # Posted date / relative age from guest HTML
+        date_str = ""
+        age_hours = None
+        time_el = soup.find("span", class_="posted-time-ago__text") or soup.find("time")
+        if time_el:
+            dt_attr = time_el.get("datetime")
+            if dt_attr:
+                try:
+                    parsed_dt = datetime.fromisoformat(str(dt_attr).replace("Z", "+00:00"))
+                    if parsed_dt.tzinfo is None:
+                        parsed_dt = parsed_dt.replace(tzinfo=timezone.utc)
+                    date_str = parsed_dt.strftime("%Y-%m-%d")
+                    age_hours = (datetime.now(tzinfo=timezone.utc) - parsed_dt).total_seconds() / 3600.0
+                except Exception:
+                    pass
+            if not date_str:
+                date_str, age_hours = _parse_relative_posted_time(time_el.get_text(" ", strip=True))
+
         return {
             "applicant_count": app_num,
             "description": desc_md,
-            "date_posted": "",
-            "age_hours": None
+            "date_posted": date_str,
+            "age_hours": age_hours
         }
     except Exception as e:
         logger.debug(f"Error fetching details for {job_url}: {e}")
@@ -270,6 +322,10 @@ def hydrate_linkedin_jobs(df: pd.DataFrame, max_workers: int = 8, max_hours_old:
             retry_data = fetch_single_job_details(url)
             if retry_data and retry_data.get("description"):
                 df.at[idx, "description"] = retry_data["description"]
+                if retry_data.get("date_posted") and not str(df.at[idx, "date_posted"] or "").strip():
+                    df.at[idx, "date_posted"] = retry_data["date_posted"]
+                if retry_data.get("applicant_count") is not None and pd.isna(df.at[idx, "applicant_count"]):
+                    df.at[idx, "applicant_count"] = retry_data["applicant_count"]
                 logger.info(f"  ✅ Retry succeeded: {url}")
             else:
                 logger.warning(f"  ❌ Retry failed (desc still empty): {url}")

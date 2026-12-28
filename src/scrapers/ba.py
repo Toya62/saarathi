@@ -240,11 +240,11 @@ def scrape_arbeitsagentur(query: str, max_results: int = 25, seen_refs: set[str]
                             d_json = d_resp.json()
                             description = _extract_ba_description(d_json)
 
-                            ext_url = d_json.get("externeURL")
-                            if ext_url and (not description or len(description) < 200):
-                                logger.info(f"    [BA detail] Description short - fetching externeURL: {ext_url}")
+                            ext_url = d_json.get("externeURL") or job.get("externeURL")
+                            if ext_url and (not description or len(description) < 1200):
+                                logger.info(f"    [BA detail] Description short ({len(description)} chars) - fetching externeURL: {ext_url}")
                                 ext_desc = _fetch_external_job_description(ext_url)
-                                if ext_desc:
+                                if ext_desc and len(ext_desc) > len(description):
                                     description = ext_desc
 
                             break
@@ -254,6 +254,11 @@ def scrape_arbeitsagentur(query: str, max_results: int = 25, seen_refs: set[str]
 
             if not description:
                 description = fallback_desc
+
+            if len(description) < 1050 and job.get("externeURL"):
+                ext_desc = _fetch_external_job_description(job["externeURL"])
+                if ext_desc and len(ext_desc) > len(description):
+                    description = ext_desc
 
             title = job.get("stellenangebotsTitel") or job.get("titel") or ""
             firma = job.get("firma") or job.get("arbeitgeber", {})
