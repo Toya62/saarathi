@@ -287,7 +287,19 @@ async def _lifespan(app: FastAPI):
     _prewarm_cache()
     if os.environ.get("KARRIERE_GIT_SYNC", "true").lower() not in {"0", "false", "no"}:
         threading.Thread(target=_auto_pull_worker, daemon=True).start()
+    gmail_stop_event = None
+    gmail_worker_enabled = os.environ.get("GMAIL_WORKER_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+    # Tests exercise the worker functions directly; avoid background DB work
+    # against temporary test databases.
+    if gmail_worker_enabled and "PYTEST_CURRENT_TEST" not in os.environ:
+        try:
+            from src.integrations.gmail_worker import start_gmail_worker
+            _gmail_thread, gmail_stop_event = start_gmail_worker()
+        except Exception as exc:
+            logger.error(f"Could not start Gmail sync worker: {exc}")
     yield
+    if gmail_stop_event is not None:
+        gmail_stop_event.set()
     try:
         from src.dashboard.cache import close_redis_client
         close_redis_client()

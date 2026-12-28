@@ -310,6 +310,7 @@ class AIRouter:
         task_type: str = "writing",
         max_tokens: Optional[int] = None,
         fast: bool = False,
+        byok_only: bool = False,
     ) -> str:
         """
         Executes prompt across available AI providers with automatic fallback:
@@ -379,6 +380,41 @@ class AIRouter:
 
         # Step 1: Try Gemini (BYOK user key first if configured, else server round-robin for writing tasks)
         byok_key, key_origin = resolve_gemini_key(user_id)
+        if byok_only:
+            # Gmail classification must use the user's own Gemini key only.
+            # Never fall back to shared server keys or other providers; the
+            # caller queues an unclassified item with a visible reason instead.
+            if key_origin != "byok" or not byok_key:
+                self.last_key_origin = "unavailable"
+                self.last_provider_used = "none"
+                return None
+            for model in [m for m in models_to_try][:2]:
+                try:
+                    result = self._gemini_call(
+                        prompt,
+                        model=model,
+                        key=byok_key,
+                        schema=schema,
+                        response_mime_type=response_mime_type,
+                        max_tokens=max_tokens,
+                        fast=fast,
+                    )
+                    if result:
+                        self.last_provider_used = f"gemini-byok ({model})"
+                        self.last_key_origin = "byok"
+                        return result
+                except Exception as e:
+                    errors.append(f"Gemini-BYOK({model}) error: {str(e)}")
+                    if isinstance(e, urllib.error.HTTPError) and e.code in (400, 401, 403):
+                        logger.warning(f"User {user_id} BYOK Gemini key rejected (HTTP {e.code}). Marking key invalid.")
+                        self._mark_user_key_invalid(user_id, f"HTTP {e.code}: {e.reason}")
+                        break
+                    elif isinstance(e, urllib.error.HTTPError) and e.code == 429:
+                        logger.warning(f"User {user_id} BYOK Gemini key rate limited (HTTP 429).")
+                        break
+                    else:
+                        logger.warning(f"Gemini-BYOK {model} failed: {e}.")
+            return None
         if key_origin == "byok" and byok_key:
             # User BYOK key path: isolated, never touches server gemini pool or circuit breaker
             for model in [m for m in models_to_try][:2]:
@@ -682,6 +718,7 @@ def route_ai_evaluation(
     preferred_model: Optional[str] = None,
     user_id: Optional[int] = None,
     task_type: str = "matching",
+    byok_only: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """
     Evaluates a candidate-job match using the Universal AI Router.
@@ -697,6 +734,7 @@ def route_ai_evaluation(
             preferred_model=preferred_model,
             user_id=user_id,
             task_type=task_type,
+            byok_only=byok_only,
         )
         if not raw_output:
             return None

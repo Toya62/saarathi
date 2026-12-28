@@ -432,6 +432,22 @@ export const api = {
   generateFilterRules: () =>
     request<{ success: boolean; filter_rules: FilterRules }>("/api/profile/filter-rules/ai-generate", undefined, "POST"),
   sync: () => request<unknown>("/api/sync"),
+  gmail: {
+    status: () => request<any>("/api/integrations/gmail/status"),
+    connect: () => request<{ auth_url: string }>("/api/integrations/gmail/connect"),
+    disconnect: () =>
+      request<{ disconnected: boolean; revoked?: boolean; warning?: string }>("/api/integrations/gmail", undefined, "DELETE"),
+    sync: () => request<any>("/api/integrations/gmail/sync", undefined, "POST"),
+    reviews: (state: string = "PENDING") =>
+      request<{ items: any[]; applications: any[]; pending_count?: number; important_count?: number }>(
+        "/api/email-reviews",
+        { state },
+      ),
+    confirm: (reviewId: number, applicationId: number | null) =>
+      request<any>(`/api/email-reviews/${reviewId}/confirm`, undefined, "POST", { application_id: applicationId }),
+    dismiss: (reviewId: number) =>
+      request<any>(`/api/email-reviews/${reviewId}/dismiss`, undefined, "POST", {}),
+  },
   aiKeys: {
     list: () => request<UserAiKey[]>("/api/ai-keys"),
     add: (provider: string, key: string) =>
