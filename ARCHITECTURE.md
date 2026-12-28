@@ -9,16 +9,15 @@ The pipeline collects German job listings, scores them against the verified cand
 ```text
 User Browser (https://saarathi.dev, www.saarathi.dev)
   |
-  |  1. Static Vite SPA (HTML/JS/CSS/Fonts/Icons)
+  |  Same-origin HTTPS (SPA + Authenticated JSON API)
   v
-Cloudflare Edge (DNS + SSL + Workers/Pages Static Assets, global CDN, free tier)
-  Built via `npm run build:cf` (base: `/`, outDir: `dist`, VITE_API_BASE=https://api.saarathi.dev)
+Cloudflare Edge (DNS + Proxy + SSL/TLS + global CDN; R2 for backups/docs)
   |
-  |  2. Authenticated JSON API requests (Bearer JWT / Google OAuth)
   v
 Oracle Cloud ARM Ampere VPS (141.144.243.57, /opt/karriere-pipeline)
   nakshatra-caddy (reverse proxy + automatic Let's Encrypt TLS)
-    ├── https://api.saarathi.dev     ──> karriere-dashboard:8000 (FastAPI/uvicorn)
+    ├── https://saarathi.dev         ──> karriere-dashboard:8000 (FastAPI + built SPA)
+    ├── https://www.saarathi.dev     ──> 301 redirect to https://saarathi.dev
     ├── https://dev.saarathi.dev     ──> karriere-dashboard-dev:8000 (dev stack)
     └── https://meronakshatra.tech   ──> nakshatra-frontend:3000 (co-hosted app)
   |
@@ -142,24 +141,24 @@ per-view pickers), `commandPalette` (Cmd/Ctrl+K), `theme`, `toast`
 `frontend/src/assets/brand/`; usage rules are in
 `docs/brand/logo-usage.md`.
 
-**Dual Vite build modes (`frontend/vite.config.ts`).**
-- **Cloudflare Pages / Workers (`npm run build:cf`, or `CF_PAGES=1` / `WORKERS_CI=1` / `VITE_BASE=/`):** builds with `base: "/"` into `frontend/dist/`, using `VITE_API_BASE` (e.g. `https://api.saarathi.dev`) for cross-origin API calls.
-- **FastAPI same-origin mode (`npm run build`):** builds with `base: "/app/"` into `dashboard/app/` for local development and direct container serving.
+**Vite build modes (`frontend/vite.config.ts`).**
+- **FastAPI same-origin mode (production default, `npm run build`):** builds with `base: "/app/"` into `dashboard/app/`, served directly from the `ghcr.io/toya62/saarathi:latest` container so frontend and API deploy atomically on one origin.
+- **Optional static-edge mode (`npm run build:cf`, `CF_PAGES=1` / `WORKERS_CI=1` / `VITE_BASE=/`):** builds with `base: "/"` into `frontend/dist/` with `VITE_API_BASE` if split static hosting is ever needed later.
 
 ## Deployment & Hosting
 
-The system runs in a **split Edge-Frontend + Cloud-Backend** architecture (plus local dev mode):
+The system runs in a **same-origin Cloud + Cloudflare Proxy** architecture (plus local dev mode):
 
-- **Domain & DNS (Cloudflare, registrar: Name.com):**
-  - `saarathi.dev` & `www.saarathi.dev` → **Cloudflare Pages / Workers Static Assets** (global edge CDN, unlimited bandwidth, automatic SSL).
-  - `api.saarathi.dev` → `A` record pointing to Oracle Cloud VPS (`141.144.243.57`), terminated by Caddy automatic Let's Encrypt TLS. (Can run DNS-only or Proxied with SSL/TLS mode `Full (strict)`.)
-  - **Google OAuth:** Authorized JavaScript origins include `https://saarathi.dev` and `https://www.saarathi.dev`; only the public `VITE_GOOGLE_CLIENT_ID` is exposed to Cloudflare builds (`GOOGLE_CLIENT_SECRET` stays strictly on Oracle).
-- **Cloud Backend Production (Oracle Cloud ARM Ampere VPS, `/opt/karriere-pipeline`):**
-  - `karriere-dashboard` (`ghcr.io/toya62/saarathi:latest`) deployed via Docker Compose (`docker-compose.yml` + `docker-compose.override.yml`).
+- **Domain, DNS & Edge (Cloudflare, registrar: Name.com):**
+  - `saarathi.dev`, `www.saarathi.dev`, and `dev.saarathi.dev` proxy through Cloudflare (DNS + SSL/TLS + CDN) to the Oracle Cloud VPS (`141.144.243.57`).
+  - Cloudflare R2 stores scheduled backups and candidate documents. (Cloudflare Workers Builds Git integration is **not** required for production.)
+  - **Google OAuth:** Authorized JavaScript origins include `https://saarathi.dev`, `https://www.saarathi.dev`, and `https://dev.saarathi.dev`; public `VITE_GOOGLE_CLIENT_ID` is baked into the Docker image via GitHub Actions repo variable (`GOOGLE_CLIENT_SECRET` stays strictly on Oracle).
+- **Cloud Production (Oracle Cloud ARM Ampere VPS, `/opt/karriere-pipeline`):**
+  - `karriere-dashboard` (`ghcr.io/toya62/saarathi:latest`) serves both the FastAPI API and built Vite frontend, deployed via Docker Compose (`docker-compose.yml` + `docker-compose.override.yml`).
   - `karriere-postgres` (`postgres:16-alpine`): external primary DB container on shared `web-proxy` network (`DATABASE_URL`). Production refuses to start without `DATABASE_URL`.
   - `karriere-redis` (`redis:7-alpine`): shared cache container (falls back to in-memory cache if unreachable).
   - `ai-router` (`9router:latest`): local AI routing container on external `nakshatra_default` network.
-  - `nakshatra-caddy` (`caddy:2-alpine`): reverse proxy at `/opt/nakshatra/Caddyfile` routing `api.saarathi.dev → karriere-dashboard:8000` and `dev.saarathi.dev → karriere-dashboard-dev:8000` with gzip encoding and automatic TLS.
+  - `nakshatra-caddy` (`caddy:2-alpine`): reverse proxy at `/opt/nakshatra/Caddyfile` routing `saarathi.dev → karriere-dashboard:8000`, `www.saarathi.dev → 301 saarathi.dev`, and `dev.saarathi.dev → karriere-dashboard-dev:8000` with gzip encoding and automatic TLS.
   - **CORS (`src/dashboard/app.py`):** `DashboardCORSMiddleware` allows loopback origins, `SARATHI_EXTENSION_ID` Chrome extension origins, and comma-separated `CORS_ALLOWED_ORIGINS` (set to `https://saarathi.dev,https://www.saarathi.dev` in production). Emits `Access-Control-Max-Age: 86400` so browsers cache preflights for 24 hours instead of sending `OPTIONS` before every request.
   - **Backups & Alerts:** Cloudflare R2 backups via `src/core/backup.py`; Telegram alerts via `src/core/notifier.py`.
 - **Cloud Development (`dev.saarathi.dev`):**
