@@ -805,8 +805,13 @@ def _sync_crm_csv(updated_meta_paths):
                 meta_user_id = int(user_match.group(1)) if user_match else int(meta.get('user_id', 1) or 1)
 
                 cursor.execute('INSERT OR IGNORE INTO jobs (company, title, url, description) VALUES (?, ?, ?, ?)', (company, position, job_url, ''))
-                cursor.execute('SELECT id FROM jobs WHERE company = ? AND title = ?', (company, position))
-                res = cursor.fetchone()
+                res = None
+                if job_url:
+                    cursor.execute('SELECT id FROM jobs WHERE url = ? LIMIT 1', (job_url,))
+                    res = cursor.fetchone()
+                if not res:
+                    cursor.execute('SELECT id FROM jobs WHERE company = ? AND title = ?', (company, position))
+                    res = cursor.fetchone()
                 if res:
                     job_id = res[0]
                     cursor.execute('SELECT status FROM applications WHERE user_id = ? AND job_id = ?', (meta_user_id, job_id))
@@ -814,6 +819,20 @@ def _sync_crm_csv(updated_meta_paths):
                     if existing_status and existing_status[0]:
                         final_status = existing_status[0]
                     else:
+                        # Verdict gate: never insert a new Prepared row for a REJECTED job
+                        eval_status = None
+                        if meta_user_id > 1:
+                            cursor.execute('SELECT status FROM user_jobs WHERE user_id = ? AND job_id = ?', (meta_user_id, job_id))
+                            ev_row = cursor.fetchone()
+                            eval_status = ev_row[0] if ev_row else None
+                        else:
+                            cursor.execute('SELECT status FROM evaluations WHERE job_id = ?', (job_id,))
+                            ev_row = cursor.fetchone()
+                            eval_status = ev_row[0] if ev_row else None
+                        if eval_status and str(eval_status).upper().startswith('REJECTED'):
+                            logger.info(f"Skipping Prepared registration for rejected job_id={job_id} ({company} - {position}, status={eval_status})")
+                            continue
+
                         meta_status = (meta.get('status') or '').strip().capitalize()
                         if meta_status in ('Applied', 'Interview', 'Offer', 'Rejected', 'Ghosted'):
                             final_status = meta_status

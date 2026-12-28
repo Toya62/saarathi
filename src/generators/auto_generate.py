@@ -126,10 +126,14 @@ def auto_generate_approved_applications(
     print(f"{'='*60}\n")
 
     from src.generators.paths import format_ats_notes
+    from src.core.dedup import canonical_job_url, normalize_company_name
     candidate_profile = None
     if user_id > 1:
         from src.db.database import get_user_profile
         candidate_profile = get_user_profile(user_id)
+
+    seen_urls: set[str] = set()
+    seen_company_titles: set[tuple[str, str]] = set()
 
     for idx, row in enumerate(to_process, 1):
         job_id = row[0]
@@ -139,6 +143,20 @@ def auto_generate_approved_applications(
         location = str(row[4] or "").strip()
         description = str(row[5] or "").strip()
         score = row[6]
+
+        canon_u = canonical_job_url(url)
+        norm_comp = normalize_company_name(company)
+        norm_title_prefix = " ".join(title.lower().split())[:24]
+        if canon_u and canon_u in seen_urls:
+            logger.info(f"Skipping duplicate canonical URL in auto_generate batch: {title} @ {company}")
+            continue
+        if norm_comp and norm_title_prefix and (norm_comp, norm_title_prefix) in seen_company_titles:
+            logger.info(f"Skipping duplicate company/title in auto_generate batch: {title} @ {company}")
+            continue
+        if canon_u:
+            seen_urls.add(canon_u)
+        if norm_comp and norm_title_prefix:
+            seen_company_titles.add((norm_comp, norm_title_prefix))
 
         print(f"[{idx}/{len(to_process)}] Generating tailored CV & Cover Letter for: {title} @ {company} ({score}%)...")
 
