@@ -1,16 +1,16 @@
 /* ==========================================================================
-   Saarathi Premium UI Pass - Global Layer
-   Warm paper + ink + oxide accent. Flat hairline surfaces.
+   Saarathi Apple-clean UI Layer (DESIGN.md)
+   Flat hairline surfaces, system sans typography, restrained accent.
    Loaded after app.css, before per-view styles.
    ========================================================================== */
 
 :root {
-  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
   --font-body: var(--font-sans);
   --duration-instant: 60ms;
-  --duration-fast: 120ms;
-  --duration-base: 180ms;
-  --duration-slow: 240ms;
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 250ms;
   --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
   --accent-gradient: none;
   --accent-gradient-hover: none;
@@ -58,11 +58,11 @@ h1,
 .kjc-page-title,
 .kjc-dash-title-row h1,
 .kjc-profile-name {
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-weight: 600;
-  font-size: clamp(1.75rem, 2.4vw, 2.25rem);
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  font-size: 2rem;
+  line-height: 1.125;
+  letter-spacing: -0.025em;
   margin: 0;
   color: var(--fg);
 }
@@ -71,8 +71,18 @@ h2,
 .kjc-card-title,
 .kjc-section-title,
 .kjc-dash-section-title {
-  font-family: var(--font-display);
-  font-weight: 500;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 1.5rem;
+  line-height: 1.167;
+  letter-spacing: -0.015em;
+}
+
+h3 {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 1.1875rem;
+  line-height: 1.263;
   letter-spacing: -0.01em;
 }
 
@@ -201,16 +211,16 @@ h2,
   align-items: center;
   gap: 6px;
   padding: 8px 12px;
-  min-height: 36px;
-  border-radius: 6px;
+  min-height: 44px;
+  border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--fg-2);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   box-shadow: none;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 .kjc-nav-tab:hover {
@@ -240,14 +250,14 @@ h2,
 
 .kjc-icon-btn,
 .kjc-mobile-nav-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 6px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg-raised);
   color: var(--fg-2);
   box-shadow: none;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 .kjc-icon-btn:hover,
@@ -262,14 +272,14 @@ h2,
 }
 
 .kjc-ext-trigger-btn {
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: transparent;
   color: var(--fg-2);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   box-shadow: none;
 }
@@ -281,7 +291,7 @@ h2,
 }
 
 .kjc-user-pill-btn {
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px 0 6px;
   gap: 8px;
   border-radius: 999px;
@@ -289,10 +299,10 @@ h2,
   background: var(--bg-raised);
   color: var(--fg);
   font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 550;
+  font-size: 14px;
+  font-weight: 500;
   box-shadow: none;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease;
 }
 
 .kjc-user-pill-btn:hover {
@@ -420,18 +430,18 @@ h2,
 .kjc-dash-refresh-btn,
 .kjc-toggle-btn,
 .kjc-auth-submit-btn {
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg-raised);
   color: var(--fg);
   font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 550;
-  line-height: 1;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
   box-shadow: none !important;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
 .kjc-btn:hover:not(:disabled),
@@ -526,13 +536,13 @@ input[type="date"],
 input[type="number"],
 select,
 textarea {
-  min-height: 36px;
-  border-radius: 8px;
+  min-height: 44px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg-input);
   color: var(--fg);
   font-family: var(--font-sans);
-  font-size: 13.5px;
+  font-size: 14px;
   box-shadow: none;
 }
 
@@ -646,7 +656,7 @@ select {
 .kjc-empty-state h3,
 .kjc-empty-title {
   margin: 4px 0 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -750,7 +760,7 @@ select {
 .kjc-grid {
   background: var(--bg-raised);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   box-shadow: none;
 }
 
@@ -1029,8 +1039,8 @@ select {
 .kjc-skel-shell {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  max-width: 1240px;
+  gap: 24px;
+  max-width: 1120px;
   margin: 0 auto;
   width: 100%;
 }
@@ -1057,7 +1067,7 @@ select {
   padding: 18px;
   background: var(--bg-raised);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .kjc-skel-cards {
@@ -1069,7 +1079,7 @@ select {
 .kjc-skel-card {
   background: var(--bg-raised);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 20px;
   min-height: 160px;
 }

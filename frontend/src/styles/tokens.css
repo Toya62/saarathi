@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Saarathi Design Tokens — Warm Paper, Ink, and Oxide Accent
+   Saarathi Design Tokens — Apple-clean direction (DESIGN.md)
    Light + dark parity. Flat hairline surfaces. Status colours are semantic.
    ========================================================================== */
 
@@ -8,35 +8,35 @@
 .dark {
   color-scheme: dark;
 
-  /* Surfaces: warm espresso ink, not blue-black */
-  --bg: #12100d;
-  --bg-raised: #1a1713;
-  --bg-card: #171410;
-  --bg-sunken: #0c0a08;
-  --bg-hover: #24201a;
-  --bg-elevated: #201c16;
-  --bg-input: var(--bg-sunken);
+  /* Surfaces (DESIGN.md Dark) */
+  --bg: #000000;
+  --bg-raised: #1c1c1e;
+  --bg-card: #1c1c1e;
+  --bg-sunken: #1c1c1e;
+  --bg-hover: #2c2c2e;
+  --bg-elevated: #2c2c2e;
+  --bg-input: #1c1c1e;
   --bg-panel: var(--bg-raised);
   --bg-dark: var(--bg);
 
   /* Type */
-  --fg: #f4efe6;
-  --fg-2: #c9c0b2;
-  --fg-3: #a19888;
+  --fg: #f5f5f7;
+  --fg-2: #a1a1a6;
+  --fg-3: #a1a1a6;
 
   /* Hairlines */
-  --border: rgba(244, 239, 230, 0.13);
-  --border-strong: rgba(244, 239, 230, 0.26);
+  --border: #38383a;
+  --border-strong: #48484a;
   --border-color: var(--border);
   --border-focus: var(--accent);
 
-  /* One restrained accent: oxide / terracotta */
-  --accent: #e28b6c;
-  --accent-hover: #f0a58a;
-  --accent-ink: #24120b;
-  --accent-on: #24120b;
-  --accent-soft: rgba(226, 139, 108, 0.14);
-  --accent-border: rgba(226, 139, 108, 0.38);
+  /* Accent: primary action, links, focus, selected state only */
+  --accent: #2997ff;
+  --accent-hover: #47a6ff;
+  --accent-ink: #000000;
+  --accent-on: #000000;
+  --accent-soft: rgba(41, 151, 255, 0.14);
+  --accent-border: rgba(41, 151, 255, 0.4);
   --accent-gradient: none;
   --accent-gradient-hover: none;
   --accent-primary: var(--accent);
@@ -51,27 +51,27 @@
   --accent-brass: var(--accent);
   --accent-brass-soft: var(--accent-soft);
 
-  /* Semantic status colours (kept apart from the accent) */
-  --green: #7bcfa6;
-  --green-soft: rgba(123, 207, 166, 0.13);
-  --green-border: rgba(123, 207, 166, 0.34);
+  /* Semantic status colours only */
+  --green: #30d158;
+  --green-soft: rgba(48, 209, 88, 0.14);
+  --green-border: rgba(48, 209, 88, 0.36);
 
-  --amber: #e3b25f;
-  --amber-soft: rgba(227, 178, 95, 0.13);
-  --amber-border: rgba(227, 178, 95, 0.34);
+  --amber: #ff9f0a;
+  --amber-soft: rgba(255, 159, 10, 0.14);
+  --amber-border: rgba(255, 159, 10, 0.36);
 
-  --red: #f2938b;
-  --red-soft: rgba(242, 147, 139, 0.13);
-  --red-border: rgba(242, 147, 139, 0.34);
+  --red: #ff453a;
+  --red-soft: rgba(255, 69, 58, 0.14);
+  --red-border: rgba(255, 69, 58, 0.36);
 
-  /* Legacy info tokens: muted steel, never bright cyan */
-  --cyan: #9bbfc7;
-  --cyan-soft: rgba(155, 191, 199, 0.12);
-  --cyan-border: rgba(155, 191, 199, 0.3);
+  /* Neutralized legacy tokens: no purple / neon cyan branding */
+  --cyan: #a1a1a6;
+  --cyan-soft: rgba(161, 161, 166, 0.12);
+  --cyan-border: #38383a;
 
-  --purple: #c3a9c9;
-  --purple-soft: rgba(195, 169, 201, 0.12);
-  --purple-border: rgba(195, 169, 201, 0.3);
+  --purple: #a1a1a6;
+  --purple-soft: rgba(161, 161, 166, 0.12);
+  --purple-border: #38383a;
 
   /* Stage visuals */
   --stage-applied: var(--accent);
@@ -80,7 +80,7 @@
   --stage-offer: var(--green);
   --stage-rejected: var(--red);
 
-  /* Spacing: 4 / 8 rhythm */
+  /* Spacing: 8pt rhythm (4, 8, 12, 16, 24, 32, 48, 64) */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -92,20 +92,20 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  /* Radii: one quiet system */
+  /* Radii: 12 cards, 10 inputs/buttons, 999 status pills only */
   --radius-xs: 4px;
   --radius-sm: 6px;
-  --radius-md: 8px;
+  --radius-md: 10px;
   --radius: 10px;
   --radius-lg: 12px;
-  --radius-xl: 16px;
-  --radius-pill: 9999px;
+  --radius-xl: 12px;
+  --radius-pill: 999px;
 
-  /* Depth: cards stay flat; only menus, sheets and modals lift */
+  /* Elevation: flat hairlines; shadow only for menus, sheets, dialogs */
   --shadow-sm: none;
   --shadow-card: none;
-  --shadow-md: 0 14px 36px -14px rgba(0, 0, 0, 0.55);
-  --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, 0.7);
+  --shadow-md: 0 12px 32px -12px rgba(0, 0, 0, 0.65);
+  --shadow-lg: 0 24px 60px -18px rgba(0, 0, 0, 0.78);
   --shadow: var(--shadow-md);
   --card-highlight: none;
   --glass-blur: none;
@@ -124,20 +124,21 @@
   --z-modal: 250;
   --z-max: 9999;
 
-  --content-max-width: 1240px;
-  --control-h: 36px;
+  --content-max-width: 1120px;
+  --reading-max-width: 720px;
+  --control-h: 44px;
 
-  /* Type scale */
-  --text-xs: 0.75rem;      /* 12 */
-  --text-sm: 0.8125rem;    /* 13 */
-  --text-md: 0.875rem;     /* 14 */
-  --text-base: 0.9375rem;  /* 15 */
-  --text-lg: 1.0625rem;    /* 17 */
-  --text-xl: 1.25rem;      /* 20 */
-  --text-2xl: 1.5rem;      /* 24 */
-  --text-3xl: 1.875rem;    /* 30 */
-  --text-display: 2.5rem;  /* 40 */
-  --text-kpi: 2.375rem;    /* 38 */
+  /* Type scale (DESIGN.md) */
+  --text-xs: 0.75rem;      /* 12 / 16 caption */
+  --text-sm: 0.875rem;     /* 14 / 20 small */
+  --text-md: 0.875rem;     /* 14 / 20 small */
+  --text-base: 1rem;       /* 16 / 24 body */
+  --text-lg: 1.1875rem;    /* 19 / 24 h3 */
+  --text-xl: 1.1875rem;    /* 19 / 24 h3 */
+  --text-2xl: 1.5rem;      /* 24 / 28 h2 */
+  --text-3xl: 2rem;        /* 32 / 36 h1 */
+  --text-display: 2.5rem;  /* 40 / 44 display */
+  --text-kpi: 2.5rem;      /* 40 */
 
   /* Breakpoints */
   --bp-sm: 480px;
@@ -145,10 +146,10 @@
   --bp-lg: 1024px;
   --bp-xl: 1200px;
 
-  /* Typography stacks (self-hosted via @fontsource) */
-  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* System sans stack (DESIGN.md) */
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
 
   /* Legacy bridge tokens */
   --text-primary: var(--fg);
@@ -159,32 +160,35 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  /* Surfaces: warm paper, not cool slate */
-  --bg: #f5f1e8;
-  --bg-raised: #fffcf5;
-  --bg-card: #fffcf5;
-  --bg-sunken: #ece6da;
-  --bg-hover: #e6dfd2;
-  --bg-elevated: #f0ebe1;
-  --bg-input: var(--bg-sunken);
+  /* Surfaces (DESIGN.md Light) */
+  --bg: #fbfbfd;
+  --bg-raised: #ffffff;
+  --bg-card: #ffffff;
+  --bg-sunken: #f5f5f7;
+  --bg-hover: #f2f2f7;
+  --bg-elevated: #ffffff;
+  --bg-input: #f5f5f7;
   --bg-panel: var(--bg-raised);
   --bg-dark: var(--bg);
 
-  --fg: #1d1a15;
-  --fg-2: #4b4438;
-  --fg-3: #6d6456;
+  /* Type (AA contrast verified: #6E6E73 on #FFFFFF = 5.08:1, #1D1D1F = 16.9:1) */
+  --fg: #1d1d1f;
+  --fg-2: #6e6e73;
+  --fg-3: #6e6e73;
 
-  --border: rgba(29, 26, 21, 0.13);
-  --border-strong: rgba(29, 26, 21, 0.26);
+  /* Hairlines */
+  --border: #d2d2d7;
+  --border-strong: #b8b8be;
   --border-color: var(--border);
   --border-focus: var(--accent);
 
-  --accent: #9a3d29;
-  --accent-hover: #7c2f1e;
-  --accent-ink: #fff9f2;
-  --accent-on: #fff9f2;
-  --accent-soft: rgba(154, 61, 41, 0.08);
-  --accent-border: rgba(154, 61, 41, 0.32);
+  /* Accent: #0066CC (white text contrast = 5.56:1 AA) */
+  --accent: #0066cc;
+  --accent-hover: #0055b3;
+  --accent-ink: #ffffff;
+  --accent-on: #ffffff;
+  --accent-soft: rgba(0, 102, 204, 0.09);
+  --accent-border: rgba(0, 102, 204, 0.34);
   --accent-gradient: none;
   --accent-gradient-hover: none;
   --accent-primary: var(--accent);
@@ -199,25 +203,27 @@
   --accent-brass: var(--accent);
   --accent-brass-soft: var(--accent-soft);
 
-  --green: #1e6a48;
-  --green-soft: rgba(30, 106, 72, 0.09);
-  --green-border: rgba(30, 106, 72, 0.3);
+  /* Semantic status colours (DESIGN.md Light) */
+  --green: #248a3d;
+  --green-soft: rgba(36, 138, 61, 0.1);
+  --green-border: rgba(36, 138, 61, 0.32);
 
-  --amber: #84560f;
-  --amber-soft: rgba(132, 86, 15, 0.09);
-  --amber-border: rgba(132, 86, 15, 0.3);
+  --amber: #b25000;
+  --amber-soft: rgba(178, 80, 0, 0.1);
+  --amber-border: rgba(178, 80, 0, 0.32);
 
-  --red: #a3352f;
-  --red-soft: rgba(163, 53, 47, 0.08);
-  --red-border: rgba(163, 53, 47, 0.3);
+  --red: #d70015;
+  --red-soft: rgba(215, 0, 21, 0.09);
+  --red-border: rgba(215, 0, 21, 0.3);
 
-  --cyan: #3d5f69;
-  --cyan-soft: rgba(61, 95, 105, 0.09);
-  --cyan-border: rgba(61, 95, 105, 0.28);
+  /* Neutralized legacy tokens: no purple / neon cyan branding */
+  --cyan: #6e6e73;
+  --cyan-soft: rgba(110, 110, 115, 0.08);
+  --cyan-border: #d2d2d7;
 
-  --purple: #6a4a6e;
-  --purple-soft: rgba(106, 74, 110, 0.08);
-  --purple-border: rgba(106, 74, 110, 0.28);
+  --purple: #6e6e73;
+  --purple-soft: rgba(110, 110, 115, 0.08);
+  --purple-border: #d2d2d7;
 
   --stage-applied: var(--accent);
   --stage-screening: var(--amber);
@@ -227,8 +233,8 @@
 
   --shadow-sm: none;
   --shadow-card: none;
-  --shadow-md: 0 14px 36px -14px rgba(29, 26, 21, 0.22);
-  --shadow-lg: 0 24px 60px -20px rgba(29, 26, 21, 0.3);
+  --shadow-md: 0 12px 32px -12px rgba(29, 29, 31, 0.16);
+  --shadow-lg: 0 24px 60px -20px rgba(29, 29, 31, 0.24);
   --shadow: var(--shadow-md);
   --card-highlight: none;
   --glass-blur: none;
@@ -251,7 +257,7 @@ button,
 select,
 summary,
 input:not([type="checkbox"], [type="radio"]) {
-  min-height: 2.25rem;
+  min-height: 44px;
 }
 
 @media (max-width: 767px) {
