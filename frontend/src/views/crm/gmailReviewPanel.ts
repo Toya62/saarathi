@@ -230,7 +230,7 @@ function roleFor(item: EmailReviewItem): string {
 function applicationOptionLabel(app: ReviewApplication): string {
   const company = app.company || "Untitled company";
   const role = app.role || "Untitled role";
-  return app.status ? `${company} — ${role} (${app.status})` : `${company} — ${role}`;
+  return app.status ? `${company}: ${role} (${app.status})` : `${company}: ${role}`;
 }
 
 function confirmEffectText(item: EmailReviewItem, selectedAppId: number | null): string {
@@ -371,9 +371,9 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
 
     let healthText = "Connected and working normally.";
     if (health === "needs_reconnect") {
-      healthText = `Needs reconnect — ${plainReason(s.sync_health_reason || s.last_error || "Gmail access was revoked or expired.")}`;
+      healthText = `Needs reconnect: ${plainReason(s.sync_health_reason || s.last_error || "Gmail access was revoked or expired.")}`;
     } else if (health === "error") {
-      healthText = `Problem — ${plainReason(s.sync_health_reason || s.last_error || s.last_error_code)}`;
+      healthText = `Problem: ${plainReason(s.sync_health_reason || s.last_error || s.last_error_code)}`;
     } else if (health === "disconnected") {
       healthText = s.connected ? "Connected." : "Not connected.";
     } else if (s.last_sync_status === "resynced" || (s.sync_health_reason && s.sync_health_reason.toLowerCase().includes("resync"))) {
@@ -659,16 +659,16 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
       .join(" ");
     const flags: string[] = [];
     if (unclassified) {
-      flags.push(`<span class="kjc-gmail-flag kjc-gmail-flag--unclassified">Unclassified — needs manual review</span>`);
+      flags.push(`<span class="kjc-gmail-flag kjc-gmail-flag--unclassified">Unclassified, needs manual review</span>`);
     }
     if (lowConfidence) {
-      flags.push(`<span class="kjc-gmail-flag kjc-gmail-flag--low">Low confidence ${confidencePct}% — check before confirming</span>`);
+      flags.push(`<span class="kjc-gmail-flag kjc-gmail-flag--low">Low confidence ${confidencePct}%, check before confirming</span>`);
     }
     if (!unclassified && !lowConfidence && item.priority === "important") {
-      flags.push(`<span class="kjc-gmail-flag kjc-gmail-flag--important">Important — notified</span>`);
+      flags.push(`<span class="kjc-gmail-flag kjc-gmail-flag--important">Important, notified</span>`);
     }
     if (item.priority === "low") {
-      flags.push(`<span class="kjc-gmail-flag kjc-gmail-flag--quiet">Low priority — timeline only</span>`);
+      flags.push(`<span class="kjc-gmail-flag kjc-gmail-flag--quiet">Low priority, timeline only</span>`);
     }
     const isConfirmBusy = busy.has(`${id}:confirm`);
     const isDismissBusy = busy.has(`${id}:dismiss`);
@@ -689,7 +689,7 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
     }
     if (item.matched_company || item.matched_role) {
       const matchPct = Math.round(Number(item.match_confidence || 0) * 100);
-      const matchBits = [item.matched_company, item.matched_role].filter(Boolean).join(" — ");
+      const matchBits = [item.matched_company, item.matched_role].filter(Boolean).join(" · ");
       facts.push(
         `<div><dt>Current match</dt><dd>${escapeHtml(matchBits)}${matchPct > 0 ? ` (${matchPct}% match)` : ""}</dd></div>`
       );
