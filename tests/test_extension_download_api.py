@@ -28,5 +28,5 @@ def test_extension_info_endpoint():
     assert resp.status_code == 200
     data = resp.json()
     assert data["download_url"] == "/api/extension/download"
-    assert "Sarathi" in data["manifest_name"]
+    assert "Saarathi" in data["manifest_name"]
     assert "version" in data
