@@ -27,6 +27,7 @@
   /* Hairlines */
   --border: #38383a;
   --border-strong: #48484a;
+  --border-control: #636366;
   --border-color: var(--border);
   --border-focus: var(--accent);
 
@@ -60,9 +61,9 @@
   --amber-soft: rgba(255, 159, 10, 0.14);
   --amber-border: rgba(255, 159, 10, 0.36);
 
-  --red: #ff453a;
-  --red-soft: rgba(255, 69, 58, 0.14);
-  --red-border: rgba(255, 69, 58, 0.36);
+  --red: #ff6961;
+  --red-soft: rgba(255, 105, 97, 0.14);
+  --red-border: rgba(255, 105, 97, 0.36);
 
   /* Neutralized legacy tokens: no purple / neon cyan branding */
   --cyan: #a1a1a6;
@@ -179,6 +180,7 @@
   /* Hairlines */
   --border: #d2d2d7;
   --border-strong: #b8b8be;
+  --border-control: #86868b;
   --border-color: var(--border);
   --border-focus: var(--accent);
 
@@ -203,10 +205,10 @@
   --accent-brass: var(--accent);
   --accent-brass-soft: var(--accent-soft);
 
-  /* Semantic status colours (DESIGN.md Light) */
-  --green: #248a3d;
-  --green-soft: rgba(36, 138, 61, 0.1);
-  --green-border: rgba(36, 138, 61, 0.32);
+  /* Semantic status colours (AA-adjusted from DESIGN.md) */
+  --green: #1d7231;
+  --green-soft: rgba(29, 114, 49, 0.09);
+  --green-border: rgba(29, 114, 49, 0.32);
 
   --amber: #b25000;
   --amber-soft: rgba(178, 80, 0, 0.1);

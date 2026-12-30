@@ -1427,9 +1427,14 @@ export async function mountCrmView(root: HTMLElement, initial: CrmUrlState): Pro
   renderStageSummary();
   const gmailPanelEl = root.querySelector<HTMLElement>("#crm-gmail-panel");
   if (gmailPanelEl) {
-    mountGmailReviewPanel(gmailPanelEl, () => {
-      void loadRecords(true);
-    });
+    if (getAuthToken()) {
+      gmailPanelEl.hidden = false;
+      mountGmailReviewPanel(gmailPanelEl, () => {
+        void loadRecords(true);
+      });
+    } else {
+      gmailPanelEl.hidden = true;
+    }
   }
   await loadRecords();
   applyViewMode(viewMode);

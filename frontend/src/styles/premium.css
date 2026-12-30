@@ -321,6 +321,7 @@ h3 {
 .kjc-user-pill-btn:not(.is-signed-in) {
   background: var(--accent);
   border-color: var(--accent);
+  border-radius: 10px;
   color: var(--accent-ink);
 }
 
@@ -538,7 +539,7 @@ select,
 textarea {
   min-height: 44px;
   border-radius: 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   background: var(--bg-input);
   color: var(--fg);
   font-family: var(--font-sans);
