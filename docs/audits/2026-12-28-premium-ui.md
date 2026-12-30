@@ -1,5 +1,7 @@
 # Saarathi premium UI audit and change record - 2026-12-28
 
+> **Update (2026-12-30):** PR #83 was a temporary Apple-clean trial on `dev`. Warm ledger (this audit) remains the production design direction; `DESIGN.md` now documents warm ledger plus the `1120px` width, `44px` controls, `--border-control` contrast, and guest Gmail 401 fixes.
+
 Branch: `feat/premium-ui-2026-12-28` (created from `dev` head `55a1a9a`, "fix(scraper): compact Run History cards for long query lists (#79)").
 Target PR: into `dev`. Not merged by this change.
 Scope: UI and presentation only. No backend logic, API contract, database, scraper, Gmail sync,
