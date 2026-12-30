@@ -10,6 +10,7 @@ _ADVERSARIAL_PATTERNS = [
     re.compile(r"</?job_description>", re.IGNORECASE),
     re.compile(r"</?system>", re.IGNORECASE),
     re.compile(r"</?user_input>", re.IGNORECASE),
+    re.compile(r"</?\s*untrusted_[a-z0-9_]+\s*>", re.IGNORECASE),
     re.compile(r"SYSTEM\s+OVERRIDE:", re.IGNORECASE),
     re.compile(r"NEW\s+SYSTEM\s+DIRECTIVE:", re.IGNORECASE),
     re.compile(r"IGNORE\s+PREVIOUS\s+INSTRUCTIONS", re.IGNORECASE),

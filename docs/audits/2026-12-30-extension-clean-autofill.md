@@ -69,6 +69,15 @@ Make the Saarathi browser extension fill job applications cleanly and safely:
   - Lookup accepts `portal` and `job_id`; UUID job IDs are extracted from URLs.
   - Found responses include `match_confidence`, `match_reason` and up to three `alternatives`.
 
+## Review fixes (same branch, 30 Dec 2026)
+
+- **German consent detection**: `CONSENT_RE` in `extension/autofill_core.js` and `_RED_TIER_CONSENT_RE` in `src/ai/form_resolver.py` now match German stems and compounds without ASCII word-boundary gaps. Covered phrases include `Datenschutzerklärung` / `Datenschutzhinweise`, `akzeptiere`, `Ich stimme ... zu`, `Einwilligung`, `bestätige` / `Richtigkeit`, `AGB`, `gelesen`, `Datenverarbeitung` and `Geschäftsbedingungen`. The fallback regex in `content.js` also includes these terms. A German legal checkbox is marked "need you" and is never sent to AI.
+- **AI checkbox toggle**: `extension/content.js` now clicks an unchecked checkbox once instead of setting `checked = true` and clicking (which toggled it back off). A fallback keeps `checked = true` if a page click handler cancels the toggle. A regression test asserts the final state is checked.
+- **Missing or invalid AI confidence**: `validateAiResolution` treats a missing, null, boolean, non-numeric or out-of-range confidence as `skip` (`missing_confidence` / `invalid_confidence`). `FieldResolution.confidence` in `form_resolver.py` has no default (`Optional[float] = None`), and the backend sanitizer converts missing/invalid confidence to `skip`.
+- **Prompt marker isolation**: `src/core/prompt_armor.py` strips all `<untrusted_*>` tags, and `form_resolver.py` / `form_copilot.py` sanitize description, fields, question, company and position before inserting them into prompts.
+- **Select with no options**: `validateAiResolution` returns `review` with `options_unavailable` instead of applying an unvalidated value.
+- Added unit and integration tests for all fixes in frontend and backend test files.
+
 ## Default choices used
 
 - First six portals with detailed adapters: Personio, Greenhouse, Lever, Ashby, SmartRecruiters, Workable.
@@ -79,11 +88,12 @@ Make the Saarathi browser extension fill job applications cleanly and safely:
 ## Checks run
 
 - `node --check extension/autofill_core.js extension/content.js extension/popup.js extension/background.js` — passed.
-- `python3 -m py_compile src/ai/form_resolver.py src/generators/form_copilot.py src/dashboard/routers/tracker.py tests/test_extension_clean_autofill_guards.py` — passed.
-- `cd frontend && npx vitest run src/extension/...` — 5 files, 77 tests passed (existing 57 + 13 core + 7 integration).
+- `python3 -m py_compile src/ai/form_resolver.py src/generators/form_copilot.py src/core/prompt_armor.py src/dashboard/routers/tracker.py tests/test_extension_clean_autofill_guards.py` — passed.
+- `cd frontend && npx vitest run` — 42 files, 329 tests passed. Extension subset: 5 files, 81 tests passed (existing 57 + 15 core + 9 integration).
 - `cd frontend && npm run build` — passed.
+- `python -m pytest tests/test_extension_clean_autofill_guards.py -q` — 7 passed (in a local virtualenv with project dependencies installed).
+- Focused backend regression subset: `tests/test_ai_form_resolver.py`, `tests/test_prompt_injection_security.py`, `tests/test_form_copilot.py`, `tests/test_candidate_memory_retention.py`, `tests/test_extension_clean_autofill_guards.py` — 24 passed.
 - Existing Python tests updated for intentional packaging/version/call changes: `tests/test_extension_auto_mark.py` (manifest 1.5.0), `tests/test_extension_ai_speed.py` (core script order), `tests/test_extension_contract.py` (`handlePhoneCountry(profileCountryIso, ...)`).
-- New Python tests are in `tests/test_extension_clean_autofill_guards.py`. Local verification: the sanitizer and prompt-isolation checks ran in a direct module harness and passed; the lookup confidence/alternatives helpers ran in a direct helper harness and passed. The pytest file itself could not be collected locally because the full backend requirements (fastapi, pandas, etc.) are not installed in this workspace; CI runs it.
 
 ## Not verified yet
 

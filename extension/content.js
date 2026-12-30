@@ -1263,7 +1263,7 @@
       const keyInfo = extractFieldKey(chk);
       const isConsent = Core && typeof Core.isConsentCheckbox === "function"
         ? Core.isConsentCheckbox(keyInfo)
-        : /\b(acknowledge|confirm|privacy|policy|datenschutz|terms|consent|einverstanden|richtig|accurate|wahrheitsgemäß|declaration|condition)\b/i.test(keyInfo.combined || "");
+        : /(acknowledge|confirm|privacy|policy|datenschutz|datenverarbeitung|terms|consent|einverstanden|akzeptier|best(?:ä|ae)tig|richtigkeit|einwilligung|zustimm|unterschrift|wahrheitsgem|gelesen|agb)/i.test(keyInfo.combined || "");
       if (isConsent) {
         markNeedsUser(chk, "Legal or consent statement. Read it and tick it yourself.");
       }
@@ -4505,7 +4505,7 @@ function mountFloatingWidget() {
 
       const decision = Core && typeof Core.validateAiResolution === "function"
         ? Core.validateAiResolution(fieldMeta, res)
-        : { apply: true, status: "apply", value: res.value, canonicalValue: res.value };
+        : { apply: false, status: "skip", value: res.value, canonicalValue: res.value, reason: "core_unavailable" };
 
       if (decision.status === "needs_user") {
         skippedDecisions.needsUser++;
@@ -4591,8 +4591,11 @@ function mountFloatingWidget() {
           const shouldCheck = res.action === "click" || ["yes", "ja", "true", "1", "agree", "accept", "checked", "click"].includes(valLower);
           if (shouldCheck && !el.checked) {
             captureUndoSnapshot(el);
-            el.checked = true;
+            // Click once from an unchecked state. Setting checked=true and then
+            // calling click() toggles a checkbox back off. Keep a fallback for
+            // pages whose click handler cancels the default toggle.
             el.click();
+            if (!el.checked) el.checked = true;
             el.dispatchEvent(new Event("input", { bubbles: true }));
             el.dispatchEvent(new Event("change", { bubbles: true }));
             markUndoApplied(el);

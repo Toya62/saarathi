@@ -294,7 +294,7 @@ describe("extension audit — truthful filling", () => {
         const first = msg.fields[0];
         return {
           success: true,
-          resolutions: first ? [{ field_id: first.field_id, action: "set_value", value: "Blue" }] : [],
+          resolutions: first ? [{ field_id: first.field_id, action: "set_value", value: "Blue", confidence: 0.95 }] : [],
         };
       },
     });

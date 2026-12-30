@@ -369,6 +369,94 @@ describe("clean autofill — safety flow, review panel and undo", () => {
       loaded.dom.window.close();
     }
   });
+
+  it("marks German legal checkboxes as need-you and keeps them out of AI input", async () => {
+    const phrases: Array<[string, string]> = [
+      ["de_privacy", "Ich habe die Datenschutzerklärung gelesen und akzeptiere sie"],
+      ["de_processing", "Ich stimme der Verarbeitung meiner Daten zu"],
+      ["de_agb", "Ich akzeptiere die AGB"],
+      ["de_accuracy", "Hiermit bestätige ich die Richtigkeit meiner Angaben"],
+      ["de_einwilligung", "Einwilligung zur Speicherung meiner Daten"],
+    ];
+    const boxes = phrases
+      .map(([id, text]) => `<label for="${id}">${text}</label><input id="${id}" name="${id}" type="checkbox" required />`)
+      .join("\n");
+    const html = `
+      <script type="application/ld+json">${JOB_LD}</script>
+      <h1>Software Engineer</h1>
+      <form id="apply-form">
+        <label for="first_name">First Name *</label>
+        <input id="first_name" name="first_name" type="text" required />
+        ${boxes}
+        <label for="notice_period">Notice period *</label>
+        <input id="notice_period" name="notice_period" type="text" required />
+      </form>
+    `;
+    let aiRequest: any = null;
+    const loaded = loadExtension(ATS_URL, html, {
+      messageHandler: (msg: any) => {
+        if (msg.action !== "ai_form_autofill") return undefined;
+        aiRequest = msg;
+        return { success: true, resolutions: [] };
+      },
+    });
+    try {
+      const doc = loaded.window.document;
+      const res = await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "full" });
+      expect(res.success).toBe(true);
+      expect((doc.getElementById("first_name") as HTMLInputElement).value).toBe("Test");
+
+      for (const [id] of phrases) {
+        const box = doc.getElementById(id) as HTMLInputElement;
+        expect(box.checked).toBe(false);
+        expect(box.classList.contains("sarathi-needs-user")).toBe(true);
+      }
+
+      expect(aiRequest).not.toBeNull();
+      const sentNames = aiRequest.fields.map((f: any) => f.name);
+      expect(sentNames).toContain("notice_period");
+      for (const [id] of phrases) {
+        expect(sentNames).not.toContain(id);
+      }
+    } finally {
+      loaded.dom.window.close();
+    }
+  });
+
+  it("leaves an AI-clicked checkbox checked", async () => {
+    const html = `
+      <script type="application/ld+json">${JOB_LD}</script>
+      <h1>Software Engineer</h1>
+      <form id="apply-form">
+        <label for="relocate">I am willing to relocate for this role *</label>
+        <input id="relocate" name="relocate" type="checkbox" required />
+      </form>
+    `;
+    const loaded = loadExtension(ATS_URL, html, {
+      messageHandler: (msg: any) => {
+        if (msg.action !== "ai_form_autofill") return undefined;
+        const box = msg.fields.find((f: any) => f.name === "relocate");
+        return {
+          success: true,
+          resolutions: box
+            ? [{ field_id: box.field_id, action: "click", value: "yes", confidence: 0.9, semantic_intent: "relocation" }]
+            : [],
+        };
+      },
+    });
+    try {
+      const doc = loaded.window.document;
+      const box = doc.getElementById("relocate") as HTMLInputElement;
+      const res = await trigger(loaded.listeners, { action: "trigger_ai_auto_fill" });
+      expect(res.success).toBe(true);
+      expect(res.filledCount).toBe(1);
+      expect(box.checked).toBe(true);
+      expect(box.classList.contains("sarathi-ai-filled")).toBe(true);
+      expect(box.classList.contains("sarathi-needs-review")).toBe(false);
+    } finally {
+      loaded.dom.window.close();
+    }
+  });
 });
 
 describe("clean autofill — phone country, low-confidence documents and DOCX uploads", () => {

@@ -385,7 +385,20 @@
   // ── Field safety tiers ───────────────────────────────────────────────
 
   // Legal statements, consent checkboxes and signatures always belong to the user.
-  const CONSENT_RE = /\b(acknowledge|acknowledgement|confirm|confirmation|privacy|datenschutz|terms|conditions?|consent|einverstanden|declaration|accurate|wahrheitsgemäß|wahrheitsgemaess|certify|signature|unterschrift|agreement|richtig)\b/i;
+  // Match German consent stems without ASCII word boundaries so compounds and
+  // umlaut endings (Datenschutzerklärung, bestätige, wahrheitsgemäß) are caught.
+  const CONSENT_RE = new RegExp(
+    [
+      "\\b(?:acknowledge(?:ment)?|confirm(?:ation)?|privacy|terms|conditions?|consent|declaration|accurate|certify|signature|agree(?:ment)?|einverstanden|unterschrift|gelesen|akzeptier\\w*|best(?:ä|ae)tig\\w*|richtigkeit|einwilligung|zustimm\\w*)\\b",
+      "wahrheitsgem(?:äß|aess)",
+      "datenschutz",
+      "datenverarbeitung",
+      "\\bagb\\b",
+      "\\bgesch(?:ä|ae)ftsbedingungen\\b",
+      "\\bstimme\\b[\\s\\S]{0,80}\\bzu\\b",
+    ].join("|"),
+    "i"
+  );
 
   // Sensitive categories that AI must not guess. Deterministic code handles EEO
   // decline/skip separately and never fills them from profile demographics.
@@ -428,9 +441,10 @@
   const ALLOWED_AI_ACTIONS = new Set(["set_value", "select_option", "click", "attach_document", "skip"]);
 
   function validateAiResolution(field, resolution) {
-    const confidenceRaw = resolution && resolution.confidence !== undefined && resolution.confidence !== null
-      ? Number(resolution.confidence)
-      : 1.0;
+    const rawConfidence = resolution ? resolution.confidence : undefined;
+    const hasConfidence = rawConfidence !== undefined && rawConfidence !== null &&
+      typeof rawConfidence !== "boolean" && String(rawConfidence).trim() !== "";
+    const confidenceRaw = hasConfidence ? Number(rawConfidence) : NaN;
     const confidence = Number.isFinite(confidenceRaw) ? confidenceRaw : 0;
     const action = String((resolution && resolution.action) || "set_value").toLowerCase();
     const value = resolution && resolution.value !== undefined && resolution.value !== null ? String(resolution.value) : "";
@@ -439,6 +453,10 @@
     if (!field || !resolution) return { ...base, reason: "missing_field" };
     if (isRedTierField(field)) return { ...base, status: "needs_user", reason: "protected_or_legal_field" };
     if (action === "skip" || !ALLOWED_AI_ACTIONS.has(action)) return { ...base, reason: action === "skip" ? "skipped_by_ai" : "unsupported_action" };
+    if (!hasConfidence) return { ...base, reason: "missing_confidence" };
+    if (!Number.isFinite(confidenceRaw) || confidenceRaw < 0 || confidenceRaw > 1) {
+      return { ...base, reason: "invalid_confidence" };
+    }
     if (confidence < AI_REVIEW_MIN) return { ...base, reason: "low_confidence" };
 
     const type = String(field.type || "").toLowerCase();
@@ -465,21 +483,23 @@
     }
 
     if (type === "select" || tag === "select" || action === "select_option" || (options.length > 0 && (type === "radio" || type === "checkbox" || type === "combobox"))) {
-      if (options.length > 0) {
-        const idx = Number.isInteger(resolution.selected_option_index) ? resolution.selected_option_index : -1;
-        // Prefer the explicit value. A stale or conflicting index must not pick another option.
-        if (value) {
-          const match = options.find((opt) => optionMatches(value, opt));
-          if (!match) {
-            return { ...base, status: "review", reason: "option_not_found", suggestion: value };
-          }
-          return { ...base, apply: true, status: "apply", canonicalValue: match, reason: "validated_option" };
-        }
-        if (idx >= 0 && idx < options.length) {
-          return { ...base, apply: true, status: "apply", canonicalValue: options[idx], reason: "validated_option_index" };
-        }
-        return { ...base, status: "review", reason: "option_not_found", suggestion: action };
+      if (options.length === 0) {
+        // No scraped option list: do not apply a value that cannot be checked.
+        return { ...base, status: "review", reason: "options_unavailable", suggestion: value || action };
       }
+      const idx = Number.isInteger(resolution.selected_option_index) ? resolution.selected_option_index : -1;
+      // Prefer the explicit value. A stale or conflicting index must not pick another option.
+      if (value) {
+        const match = options.find((opt) => optionMatches(value, opt));
+        if (!match) {
+          return { ...base, status: "review", reason: "option_not_found", suggestion: value };
+        }
+        return { ...base, apply: true, status: "apply", canonicalValue: match, reason: "validated_option" };
+      }
+      if (idx >= 0 && idx < options.length) {
+        return { ...base, apply: true, status: "apply", canonicalValue: options[idx], reason: "validated_option_index" };
+      }
+      return { ...base, status: "review", reason: "option_not_found", suggestion: action };
     }
 
     if (type === "radio") {

@@ -108,6 +108,52 @@ describe("autofill core — safety tiers and AI validation", () => {
     expect(Core.isConsentCheckbox("I agree to the privacy policy")).toBe(true);
   });
 
+  it("detects German legal and consent checkbox phrases", () => {
+    const phrases = [
+      "Ich habe die Datenschutzerklärung gelesen und akzeptiere sie",
+      "Datenschutzhinweise zur Kenntnis genommen",
+      "Ich stimme der Verarbeitung meiner Daten zu",
+      "Ich akzeptiere die AGB",
+      "Hiermit bestätige ich die Richtigkeit meiner Angaben",
+      "Einwilligung zur Speicherung meiner Daten",
+    ];
+    for (const phrase of phrases) {
+      expect(Core.isConsentCheckbox(phrase)).toBe(true);
+      expect(Core.isRedTierField({ label: phrase, type: "checkbox" })).toBe(true);
+    }
+    expect(Core.isConsentCheckbox("Ich bin bereit umzuziehen")).toBe(false);
+    expect(Core.isRedTierField({ label: "Ich bin bereit umzuziehen", type: "checkbox" })).toBe(false);
+  });
+
+  it("skips AI answers when confidence is missing or invalid", () => {
+    const textField = { field_id: "f1", type: "text", tag: "input", label: "Notice period" };
+    expect(Core.validateAiResolution(textField, { action: "set_value", value: "4 weeks" })).toMatchObject({
+      apply: false,
+      status: "skip",
+      reason: "missing_confidence",
+    });
+    expect(Core.validateAiResolution(textField, { action: "set_value", value: "4 weeks", confidence: null })).toMatchObject({
+      apply: false,
+      status: "skip",
+      reason: "missing_confidence",
+    });
+    expect(Core.validateAiResolution(textField, { action: "set_value", value: "4 weeks", confidence: "abc" })).toMatchObject({
+      apply: false,
+      status: "skip",
+      reason: "invalid_confidence",
+    });
+    expect(Core.validateAiResolution(textField, { action: "set_value", value: "4 weeks", confidence: 1.5 })).toMatchObject({
+      apply: false,
+      status: "skip",
+      reason: "invalid_confidence",
+    });
+    expect(Core.validateAiResolution(textField, { action: "set_value", value: "4 weeks", confidence: -0.1 })).toMatchObject({
+      apply: false,
+      status: "skip",
+      reason: "invalid_confidence",
+    });
+  });
+
   it("applies only high-confidence, valid AI resolutions", () => {
     const textField = { field_id: "f1", type: "text", tag: "input", label: "Notice period" };
     expect(Core.validateAiResolution(textField, { action: "set_value", value: "4 weeks", confidence: 0.92 })).toMatchObject({
@@ -161,6 +207,12 @@ describe("autofill core — safety tiers and AI validation", () => {
       apply: false,
       status: "review",
       reason: "option_not_found",
+    });
+    const noOptions = { field_id: "s2", type: "select", tag: "select", label: "Country", options: [] };
+    expect(Core.validateAiResolution(noOptions, { action: "select_option", value: "Germany", confidence: 0.96 })).toMatchObject({
+      apply: false,
+      status: "review",
+      reason: "options_unavailable",
     });
   });
 
