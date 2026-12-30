@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const extensionDir = new URL("../../../extension/", import.meta.url);
+const autofillCoreCode = readFileSync(new URL("autofill_core.js", extensionDir), "utf8");
 const formEngineCode = readFileSync(new URL("form_engine.js", extensionDir), "utf8");
 const contentCode = readFileSync(new URL("content.js", extensionDir), "utf8");
 
@@ -140,6 +141,7 @@ function loadExtension(url: string, bodyHtml: string, options: LoadOptions = {})
   };
   w.chrome = chrome;
 
+  w.eval(autofillCoreCode);
   w.eval(formEngineCode);
   w.eval(contentCode);
   return { dom, window: w, messages, listeners };

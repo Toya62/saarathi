@@ -7,6 +7,29 @@
 
 const DEFAULT_DASHBOARD_URL = "https://saarathi.dev";
 
+// Tracks content-script frames that contain application forms. The popup asks
+// for the best frame so messages reach ATS iframes as well as top-level forms.
+const frameRegistry = new Map();
+
+function frameRegistryKey(tabId, frameId) {
+  return `${tabId}:${frameId}`;
+}
+
+function clearTabFrames(tabId) {
+  for (const [key, entry] of frameRegistry.entries()) {
+    if (entry.tabId === tabId) frameRegistry.delete(key);
+  }
+}
+
+try {
+  if (typeof chrome !== "undefined" && chrome.tabs) {
+    chrome.tabs.onRemoved?.addListener((tabId) => clearTabFrames(tabId));
+    chrome.tabs.onUpdated?.addListener((tabId, changeInfo) => {
+      if (changeInfo && changeInfo.status === "loading") clearTabFrames(tabId);
+    });
+  }
+} catch { }
+
 async function safeFetch(url, options = {}, timeoutMs = 10000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -201,6 +224,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const baseUrl = await getDashboardUrl();
 
     switch (message.action) {
+      case "register_frame": {
+        const tabId = sender && sender.tab ? sender.tab.id : null;
+        if (typeof tabId !== "number") return { success: false, error: "No tab id" };
+        const frameId = typeof sender.frameId === "number" ? sender.frameId : 0;
+        frameRegistry.set(frameRegistryKey(tabId, frameId), {
+          tabId,
+          frameId,
+          url: message.url || (sender.tab && sender.tab.url) || "",
+          score: Number(message.score) || 0,
+          hasForm: Boolean(message.hasForm),
+          updatedAt: Date.now(),
+        });
+        return { success: true };
+      }
+
+      case "find_form_frame": {
+        const tabId = Number(message.tabId);
+        let best = null;
+        for (const entry of frameRegistry.values()) {
+          if (entry.tabId !== tabId) continue;
+          if (!entry.hasForm) continue;
+          if (!best || entry.score > best.score || (entry.score === best.score && entry.frameId === 0)) {
+            best = entry;
+          }
+        }
+        return { success: true, frameId: best ? best.frameId : null, frame: best };
+      }
+
       case "check_health": {
         try {
           const headers = await getAuthHeaders();
@@ -373,6 +424,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (message.referrer) params.set("referrer", message.referrer);
           if (message.company) params.set("company", message.company);
           if (message.position) params.set("position", message.position);
+          if (message.portal) params.set("portal", message.portal);
+          if (message.job_id) params.set("job_id", message.job_id);
           const headers = await getAuthHeaders();
           const resp = await safeFetch(`${baseUrl}/api/applications/lookup?${params.toString()}`, { headers });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

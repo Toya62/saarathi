@@ -11,6 +11,450 @@
   if (window.__sarathi_injected) return;
   window.__sarathi_injected = true;
 
+  const Core = (typeof globalThis !== "undefined" && globalThis.SarathiAutofillCore) || null;
+  const AI_APPLY_MIN = Core ? Core.AI_APPLY_MIN : 0.85;
+  const AI_REVIEW_MIN = Core ? Core.AI_REVIEW_MIN : 0.60;
+
+  // ── Clean autofill run state (review panel + undo) ──────────────────
+  let lastFillReport = null;
+  let undoStack = [];
+  let undoRecords = new WeakMap();
+  let cachedIdentity = null;
+  let cachedIdentityUrl = "";
+
+  function getShadowRootSafe(el) {
+    if (!el) return null;
+    if (el.shadowRoot) return el.shadowRoot;
+    try {
+      if (typeof chrome !== "undefined" && chrome.dom && typeof chrome.dom.openOrClosedShadowRoot === "function") {
+        return chrome.dom.openOrClosedShadowRoot(el) || null;
+      }
+    } catch { }
+    return null;
+  }
+
+  // Query open and closed shadow roots as well as the light DOM.
+  function queryAllDeep(rootOrSelector, maybeSelector) {
+    let root = document;
+    let selector = rootOrSelector;
+    if (typeof rootOrSelector !== "string") {
+      root = rootOrSelector;
+      selector = maybeSelector;
+    }
+    const results = [];
+    const seen = new Set();
+    const visitedRoots = new Set();
+    const visit = (node) => {
+      if (!node || typeof node.querySelectorAll !== "function") return;
+      if (visitedRoots.has(node)) return;
+      visitedRoots.add(node);
+      let matches = [];
+      try { matches = Array.from(node.querySelectorAll(selector || "*")); } catch { matches = []; }
+      for (const match of matches) {
+        if (!seen.has(match)) {
+          seen.add(match);
+          results.push(match);
+        }
+      }
+      let all = [];
+      try { all = Array.from(node.querySelectorAll("*")); } catch { all = []; }
+      for (const el of all) {
+        const sr = getShadowRootSafe(el);
+        if (sr) visit(sr);
+      }
+    };
+    visit(root);
+    return results;
+  }
+
+  function describeField(el) {
+    try {
+      if (!el) return "Field";
+      const keyInfo = extractFieldKey(el);
+      return String(keyInfo.label || keyInfo.placeholder || keyInfo.name || keyInfo.id || el.tagName || "Field").replace(/\s+/g, " ").trim().slice(0, 80) || "Field";
+    } catch {
+      return "Field";
+    }
+  }
+
+  function captureUndoSnapshot(el) {
+    if (!el || undoRecords.has(el)) return;
+    const tag = el.tagName;
+    const type = (el.getAttribute?.("type") || "").toLowerCase();
+    let record = null;
+    if (tag === "INPUT" && (type === "checkbox" || type === "radio")) {
+      record = { kind: "check", el, prevChecked: Boolean(el.checked), appliedChecked: null };
+    } else if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+      record = { kind: "value", el, prevValue: el.value, appliedValue: null };
+    } else {
+      return;
+    }
+    undoRecords.set(el, record);
+    undoStack.push(record);
+  }
+
+  function captureFileUndo(fileInput) {
+    if (!fileInput || undoRecords.has(fileInput)) return;
+    const record = { kind: "file", el: fileInput, prevFiles: Array.from(fileInput.files || []) };
+    undoRecords.set(fileInput, record);
+    undoStack.push(record);
+  }
+
+  function markUndoApplied(el) {
+    const record = undoRecords.get(el);
+    if (!record) return;
+    if (record.kind === "value") record.appliedValue = el.value;
+    else if (record.kind === "check") record.appliedChecked = Boolean(el.checked);
+  }
+
+  function setValueWithoutTracking(el, value) {
+    try {
+      if (el.tagName === "SELECT") {
+        el.value = value;
+      } else {
+        const proto = el.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+        const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
+        if (descriptor && descriptor.set) descriptor.set.call(el, value);
+        else el.value = value;
+      }
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    } catch { }
+  }
+
+  function beginFillRun() {
+    lastFillReport = { filled: [], ai: [], review: [], needsUser: [], skipped: [], startedAt: Date.now() };
+    undoStack = [];
+    undoRecords = new WeakMap();
+    for (const el of queryAllDeep(".sarathi-needs-user, .sarathi-needs-review")) {
+      el.classList.remove("sarathi-needs-user", "sarathi-needs-review");
+      if (el.dataset) {
+        delete el.dataset.sarathiNeedsUser;
+        delete el.dataset.sarathiNeedsReview;
+        delete el.dataset.sarathiSuggestion;
+      }
+    }
+    const oldPanel = document.getElementById("sarathi-review-panel");
+    if (oldPanel) oldPanel.remove();
+  }
+
+  function noteReview(label, reason, suggestion = "") {
+    if (!lastFillReport) return;
+    lastFillReport.review.push({
+      label: String(label || "Check this"),
+      reason: String(reason || ""),
+      suggestion: String(suggestion || "").slice(0, 200),
+    });
+  }
+
+  function markNeedsUser(el, reason) {
+    if (el && el.dataset && el.dataset.sarathiNeedsUser) return;
+    if (el) {
+      const text = String(reason || "Needs your answer.");
+      el.classList.add("sarathi-needs-user");
+      el.dataset.sarathiNeedsUser = text;
+      el.title = text;
+    }
+    if (lastFillReport) lastFillReport.needsUser.push({ label: describeField(el), reason: String(reason || "Needs your answer.") });
+  }
+
+  function markNeedsReview(el, reason, suggestion = "") {
+    if (el && el.dataset && el.dataset.sarathiNeedsReview) return;
+    if (el) {
+      const text = String(reason || "Check this value.");
+      el.classList.add("sarathi-needs-review");
+      el.dataset.sarathiNeedsReview = text;
+      if (suggestion) el.dataset.sarathiSuggestion = String(suggestion).slice(0, 200);
+      el.title = `${text}${suggestion ? ` Suggested: ${String(suggestion).slice(0, 160)}` : ""}`;
+    }
+    if (lastFillReport) lastFillReport.review.push({
+      label: describeField(el),
+      reason: String(reason || "Check this value."),
+      suggestion: String(suggestion || "").slice(0, 200),
+    });
+  }
+
+  function findFieldElement(fieldId) {
+    const raw = String(fieldId || "");
+    if (!raw) return null;
+    const safe = (typeof CSS !== "undefined" && CSS.escape) ? CSS.escape(raw) : raw.replace(/["\\]/g, "\\$&");
+    const selector = `[data-sarathi-field-id="${safe}"]`;
+    try {
+      const direct = document.querySelector(selector);
+      if (direct) return direct;
+    } catch { }
+    return queryAllDeep(selector)[0] || null;
+  }
+
+  function isLookupConfidentForDocs(appData) {
+    if (Core && typeof Core.isLookupMatchConfident === "function") return Core.isLookupMatchConfident(appData);
+    if (!appData || !appData.found) return true;
+    if (appData.match_confidence === undefined || appData.match_confidence === null) return true;
+    const value = Number(appData.match_confidence);
+    return Number.isFinite(value) ? value >= 0.7 : true;
+  }
+
+  function recordIdentityReview(identity) {
+    if (!identity) return;
+    if (identity.conflict) {
+      noteReview("Company / role", "The visible job title and the page data disagree. Check both before you submit.", `${identity.company || "?"} — ${identity.position || "?"}`);
+    } else if (identity.needsConfirm) {
+      noteReview("Company / role", "Company or role is not confirmed. Check it before you submit.", `${identity.company || "?"} — ${identity.position || "?"}`);
+    }
+  }
+
+  function collectOutstandingRequiredFields() {
+    const out = [];
+    const seen = new Set();
+    const checkedRadioGroups = new Set();
+    for (const root of getActiveFormContainers()) {
+      for (const el of queryAllDeep(root, "input, textarea, select")) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        const type = (el.getAttribute("type") || el.tagName).toLowerCase();
+        if (["hidden", "submit", "button", "reset", "password", "image", "file"].includes(type)) continue;
+        if (el.disabled || el.getAttribute("aria-disabled") === "true") continue;
+        if (el.offsetWidth === 0 && el.offsetHeight === 0) continue;
+        if (el.closest && el.closest("#sarathi-review-panel, #sarathi-floating-pill, #sarathi-toast")) continue;
+        if (el.classList.contains("sarathi-needs-review") || el.classList.contains("sarathi-needs-user")) continue;
+        const required = Boolean(el.required || el.getAttribute("aria-required") === "true");
+        if (!required) continue;
+        if (type === "radio") {
+          const group = el.name || "__single_radio__";
+          if (checkedRadioGroups.has(group)) continue;
+          const groupEls = el.name
+            ? queryAllDeep(root, `input[type="radio"][name="${String(el.name).replace(/"/g, '\\"')}"]`)
+            : [el];
+          checkedRadioGroups.add(group);
+          if (groupEls.some((radio) => radio.checked)) continue;
+          out.push(el);
+          continue;
+        }
+        const empty = type === "checkbox" ? !el.checked : !String(el.value || "").trim();
+        if (empty) out.push(el);
+      }
+    }
+    return out;
+  }
+
+  function renderReviewPanel(options = {}) {
+    if (!document.body) return;
+    const oldPanel = document.getElementById("sarathi-review-panel");
+    if (oldPanel) oldPanel.remove();
+    const report = lastFillReport || { review: [], needsUser: [], skipped: [] };
+    for (const el of collectOutstandingRequiredFields()) {
+      markNeedsUser(el, "Required field is still empty. Fill it before you submit.");
+    }
+    const filledEls = queryAllDeep(".sarathi-auto-filled").filter((el) => !el.classList.contains("sarathi-ai-filled"));
+    const aiEls = queryAllDeep(".sarathi-ai-filled");
+    const needsReview = report.review || [];
+    const needsUser = report.needsUser || [];
+    const identity = options.identity || cachedIdentity || null;
+
+    const panel = document.createElement("div");
+    panel.id = "sarathi-review-panel";
+    panel.className = "sarathi-review-panel";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Saarathi autofill review");
+
+    const header = document.createElement("div");
+    header.className = "sarathi-review-header";
+    const title = document.createElement("strong");
+    title.textContent = "Review before you submit";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "sarathi-review-close";
+    closeBtn.setAttribute("aria-label", "Close review");
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", () => panel.remove());
+    header.append(title, closeBtn);
+    panel.appendChild(header);
+
+    if (identity) {
+      const identityEl = document.createElement("div");
+      identityEl.className = `sarathi-review-identity${identity.needsConfirm || identity.conflict ? " warn" : ""}`;
+      const confidencePct = Math.round((Number(identity.confidence) || 0) * 100);
+      identityEl.textContent = `${identity.company || "Company not confirmed"} — ${identity.position || "Role not confirmed"} (${confidencePct}% page match${identity.conflict ? ", page data disagrees" : ""})`;
+      panel.appendChild(identityEl);
+    }
+
+    const summary = document.createElement("div");
+    summary.className = "sarathi-review-summary";
+    summary.textContent = `${filledEls.length} filled · ${aiEls.length} by AI · ${needsReview.length} to check · ${needsUser.length} need you`;
+    panel.appendChild(summary);
+
+    if (needsReview.length > 0 || needsUser.length > 0) {
+      const list = document.createElement("ul");
+      list.className = "sarathi-review-list";
+      for (const item of needsReview.slice(0, 8)) {
+        const li = document.createElement("li");
+        li.className = "sarathi-review-item review";
+        li.textContent = `${item.label}: ${item.reason}${item.suggestion ? ` (suggested: ${item.suggestion})` : ""}`;
+        list.appendChild(li);
+      }
+      for (const item of needsUser.slice(0, 12)) {
+        const li = document.createElement("li");
+        li.className = "sarathi-review-item user";
+        li.textContent = `${item.label}: ${item.reason}`;
+        list.appendChild(li);
+      }
+      panel.appendChild(list);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "sarathi-review-actions";
+    const undoBtn = document.createElement("button");
+    undoBtn.type = "button";
+    undoBtn.className = "sarathi-review-btn";
+    undoBtn.id = "sarathi-undo-btn";
+    undoBtn.textContent = "Undo fill";
+    undoBtn.disabled = undoStack.length === 0;
+    undoBtn.addEventListener("click", () => undoFill());
+    const doneBtn = document.createElement("button");
+    doneBtn.type = "button";
+    doneBtn.className = "sarathi-review-btn secondary";
+    doneBtn.textContent = "Close";
+    doneBtn.addEventListener("click", () => panel.remove());
+    actions.append(undoBtn, doneBtn);
+    panel.appendChild(actions);
+    document.body.appendChild(panel);
+  }
+
+  function undoFill() {
+    for (let i = undoStack.length - 1; i >= 0; i--) {
+      const record = undoStack[i];
+      const el = record.el;
+      if (!el) continue;
+      let wasTouched = false;
+      try {
+        wasTouched = Boolean(
+          el.dataset?.sarathiFilled || el.dataset?.sarathiAttached ||
+          el.classList?.contains("sarathi-auto-filled") || el.classList?.contains("sarathi-ai-filled")
+        );
+      } catch { }
+      try {
+        if (record.kind === "value") {
+          if (!el.isConnected) continue;
+          if (record.appliedValue !== null && el.value !== record.appliedValue) continue;
+          setValueWithoutTracking(el, record.prevValue);
+        } else if (record.kind === "check") {
+          if (!el.isConnected) continue;
+          if (record.appliedChecked !== null && Boolean(el.checked) !== record.appliedChecked) continue;
+          el.checked = record.prevChecked;
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (record.kind === "file") {
+          const dt = new DataTransfer();
+          for (const file of record.prevFiles || []) dt.items.add(file);
+          el.files = dt.files;
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      } catch (err) {
+        console.warn("[Sarathi] Undo failed for one field:", err);
+      }
+      if (wasTouched) {
+        el.classList?.remove("sarathi-auto-filled", "sarathi-ai-filled", "sarathi-needs-user", "sarathi-needs-review");
+        if (el.dataset) {
+          delete el.dataset.sarathiFilled;
+          delete el.dataset.sarathiAttached;
+          delete el.dataset.sarathiAttachedFiles;
+          delete el.dataset.sarathiNeedsUser;
+          delete el.dataset.sarathiNeedsReview;
+          delete el.dataset.sarathiSuggestion;
+        }
+        if (el.title && /AI |AI$|Needs your|Check this|Legal or consent|Required field|suggested/i.test(el.title)) el.title = "";
+      }
+    }
+    undoStack = [];
+    undoRecords = new WeakMap();
+    const panel = document.getElementById("sarathi-review-panel");
+    if (panel) panel.remove();
+    showToast("Fill undone. Review the form again before you submit.", "info");
+  }
+
+  function getPageIdentity(force = false) {
+    const url = window.location.href;
+    if (!force && cachedIdentity && cachedIdentityUrl === url) return cachedIdentity;
+    const portal = detectPortal();
+    let jsonLd = {};
+    try {
+      const scripts = queryAllDeep('script[type="application/ld+json"]').map((s) => s.textContent || "");
+      if (Core && typeof Core.extractJsonLdJobPosting === "function") jsonLd = Core.extractJsonLdJobPosting(scripts);
+    } catch { }
+    let h1 = "";
+    try {
+      const el = document.querySelector("main h1, h1");
+      h1 = el ? String(el.innerText || el.textContent || "") : "";
+    } catch { }
+    let domCompany = "";
+    let domPosition = "";
+    try { domCompany = extractCompanyFromPage() || ""; } catch { }
+    try { domPosition = extractPositionFromPage() || ""; } catch { }
+    let slug = "";
+    try {
+      const engine = typeof globalThis !== "undefined" ? globalThis.SarathiFormEngine : null;
+      if (engine && typeof engine.extractAtsCompanySlug === "function") slug = engine.extractAtsCompanySlug(url) || "";
+    } catch { }
+    let isAggregator = false;
+    try { isAggregator = isAggregatorPortal(portal); } catch { }
+    if (Core && typeof Core.resolveJobIdentity === "function") {
+      cachedIdentity = Core.resolveJobIdentity({
+        url,
+        portal,
+        jsonLd,
+        h1,
+        domCompany,
+        domPosition,
+        title: document.title || "",
+        slug,
+        isAggregator: () => isAggregator,
+      });
+    } else {
+      cachedIdentity = {
+        portal, url, company: domCompany, position: domPosition, jobId: "",
+        confidence: 0.5, conflict: false, needsConfirm: true, source: {}, location: "",
+      };
+    }
+    cachedIdentityUrl = url;
+    return cachedIdentity;
+  }
+
+  function computeFormScore() {
+    let score = 0;
+    try {
+      const portal = detectPortal();
+      if (portal !== "generic" && !isAggregatorPortal(portal)) score += 20;
+      if (isApplicationFormUrl()) score += 25;
+      const inputs = queryAllDeep("input:not([type='hidden']):not([type='submit']):not([type='button']):not([type='reset']):not([type='password']), textarea, select")
+        .filter((el) => el.offsetWidth > 0 || el.offsetHeight > 0);
+      if (inputs.length >= 2) score += 15;
+      if (inputs.length >= 5) score += 10;
+      const hasFile = queryAllDeep("input[type='file']").some((el) => isFileInputInActiveStep(el));
+      if (hasFile) score += 15;
+      const hasEmail = inputs.some((el) => (el.getAttribute("type") || "").toLowerCase() === "email" || /email/i.test(`${el.name || ""} ${el.id || ""} ${el.getAttribute("autocomplete") || ""}`));
+      if (hasEmail) score += 10;
+      const hasName = inputs.some((el) => /name|vorname|nachname/i.test(`${el.name || ""} ${el.id || ""} ${el.getAttribute("autocomplete") || ""}`));
+      if (hasName) score += 5;
+    } catch { }
+    return score;
+  }
+
+  function registerFrame() {
+    try {
+      if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) return;
+      const score = computeFormScore();
+      const hasForm = score >= 40 || isApplicationFormUrl();
+      const maybePromise = chrome.runtime.sendMessage({
+        action: "register_frame",
+        url: window.location.href,
+        score,
+        hasForm,
+      });
+      if (maybePromise && typeof maybePromise.catch === "function") maybePromise.catch(() => { });
+    } catch { }
+  }
+
   // ── Auto-Sync Session from Karriere Pipeline Dashboard (Google OAuth & JWT) ──
   function checkAndBroadcastDashboardSession() {
     try {
@@ -247,51 +691,21 @@
   }
 
   function parsePhoneNumber(rawPhone, defaultCountry = "DE") {
-    const raw = String(rawPhone || "").trim();
-    const cleaned = raw.replace(/[^\d+]/g, "");
-
-    let dialCode = "+49";
-    let dialCodeDigits = "49";
-    let nationalDigits = "";
-
-    if (cleaned.startsWith("+49")) {
-      dialCode = "+49";
-      dialCodeDigits = "49";
-      nationalDigits = cleaned.substring(3).replace(/^0+/, "");
-    } else if (cleaned.startsWith("0049")) {
-      dialCode = "+49";
-      dialCodeDigits = "49";
-      nationalDigits = cleaned.substring(4).replace(/^0+/, "");
-    } else if (cleaned.startsWith("+")) {
-      const m = cleaned.match(/^(\+\d{1,3})(\d+)$/);
-      if (m) {
-        dialCode = m[1];
-        dialCodeDigits = m[1].replace("+", "");
-        nationalDigits = m[2];
-      }
-    } else if (cleaned.startsWith("0")) {
-      dialCode = "+49";
-      dialCodeDigits = "49";
-      nationalDigits = cleaned.substring(1);
-    } else {
-      dialCode = "+49";
-      dialCodeDigits = "49";
-      nationalDigits = cleaned;
+    if (Core && typeof Core.parsePhoneNumber === "function") {
+      return Core.parsePhoneNumber(rawPhone, defaultCountry);
     }
-
-    const formattedNational = nationalDigits.length >= 10
-      ? `${nationalDigits.slice(0, 3)} ${nationalDigits.slice(3, 6)} ${nationalDigits.slice(6)}`
-      : nationalDigits;
-
+    const raw = String(rawPhone || "").trim();
+    const digits = raw.replace(/\D/g, "");
     return {
       raw,
-      dialCode,
-      dialCodeDigits,
-      nationalNumber: formattedNational,
-      nationalDigits,
-      leadingZero: "0" + nationalDigits,
-      e164: `${dialCode}${nationalDigits}`,
-      international: `${dialCode} ${formattedNational}`,
+      countryIso: "DE",
+      dialCode: "+49",
+      dialCodeDigits: "49",
+      nationalNumber: digits,
+      nationalDigits: digits,
+      leadingZero: digits ? `0${digits}` : "",
+      e164: raw,
+      international: raw,
     };
   }
 
@@ -490,12 +904,14 @@
         }
 
         if (bestIdx >= 0 && bestScore >= 0.4) {
+          captureUndoSnapshot(element);
           element.selectedIndex = bestIdx;
           element.dispatchEvent(new Event("change", { bubbles: true }));
           element.dispatchEvent(new Event("input", { bubbles: true }));
         } else if (element.options.length > 0 && typeof value === "string") {
           const exact = Array.from(element.options).find((opt) => opt.value === value || String(opt.textContent || "").trim() === value);
           if (!exact) return false;
+          captureUndoSnapshot(element);
           element.value = exact.value;
           element.dispatchEvent(new Event("change", { bubbles: true }));
         } else {
@@ -505,6 +921,7 @@
         const isTextarea = element.tagName === "TEXTAREA";
         const fallbackProto = isTextarea ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
         const descriptor = Object.getOwnPropertyDescriptor(fallbackProto, "value") || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value");
+        captureUndoSnapshot(element);
         element.focus?.();
         if (descriptor && descriptor.set) {
           descriptor.set.call(element, value);
@@ -519,6 +936,7 @@
         element.dispatchEvent(new Event("blur", { bubbles: true }));
       }
 
+      markUndoApplied(element);
       element.classList.add("sarathi-auto-filled");
       element.dataset.sarathiFilled = "true";
       return true;
@@ -798,56 +1216,59 @@
     return clickedCount;
   }
 
-  // Phone country picker (intl-tel-input)
-  function handlePhoneCountry() {
+  // Phone country picker (intl-tel-input). Uses the profile country, never a fixed +49.
+  function handlePhoneCountry(profileCountryIso = "DE", countryName = "") {
     try {
-      const itiFlags = document.querySelectorAll(".iti__flag-container, .iti__selected-flag, [class*='country-picker']");
-      for (const flag of itiFlags) {
-        const selected = flag.querySelector(".iti__selected-dial-code, [class*='selected']");
-        if (selected && selected.textContent.includes("+49")) continue;
+      const iso = String(profileCountryIso || "DE").toLowerCase();
+      const dial = Core && Core.getDialCode ? Core.getDialCode(iso) : "49";
+      const flags = queryAllDeep(".iti__flag-container, .iti__selected-flag, [class*='country-picker']");
+      for (const flag of flags) {
+        const container = flag.closest(".iti") || flag;
+        const selected = container.querySelector(".iti__selected-dial-code, [class*='selected-dial-code']");
+        if (selected && selected.textContent.replace(/\s/g, "").includes(`+${dial}`)) continue;
 
-        const trigger = flag.querySelector(".iti__selected-flag") || flag;
+        const trigger = container.querySelector(".iti__selected-flag") || flag;
         trigger.click();
 
-        const deOption = document.querySelector(".iti__country[data-country-code='de'], .iti__country[data-dial-code='49'], li[data-country-code='de']");
-        if (deOption) {
-          deOption.click();
-          return true;
+        let option = container.querySelector(`.iti__country[data-country-code='${iso}'], li[data-country-code='${iso}']`)
+          || document.querySelector(`.iti__country[data-country-code='${iso}'], li[data-country-code='${iso}']`);
+        if (!option) {
+          option = document.querySelector(`.iti__country[data-dial-code='${dial}'], li[data-dial-code='${dial}']`);
         }
-        const searchInp = document.querySelector(".iti__search-input");
-        if (searchInp) {
-          setNativeValue(searchInp, "Germany");
-          const firstRes = document.querySelector(".iti__country:not(.iti__hidden)");
-          if (firstRes) {
-            firstRes.click();
-            return true;
+        if (!option) {
+          const searchInp = document.querySelector(".iti__search-input");
+          if (searchInp) {
+            const searchName = countryName || (Core && Core.getCountryName ? Core.getCountryName(iso) : iso.toUpperCase());
+            setNativeValue(searchInp, searchName);
+            option = document.querySelector(".iti__country:not(.iti__hidden)");
           }
+        }
+        if (option) {
+          option.click();
+          return true;
         }
       }
     } catch { }
     return false;
   }
 
-  // Mandatory Application Checkboxes Handler (Privacy policies, acknowledgment, terms)
+  // Legal / consent checkboxes are never auto-ticked. They are marked for the user.
   function handleCheckboxes() {
-    let checkedCount = 0;
     const scoped = new Set();
-    getActiveFormContainers().forEach((root) => {
-      root.querySelectorAll("input[type='checkbox']").forEach((box) => scoped.add(box));
-    });
-    const checkboxes = Array.from(scoped);
-    for (const chk of checkboxes) {
+    for (const root of getActiveFormContainers()) {
+      for (const box of queryAllDeep(root, "input[type='checkbox']")) scoped.add(box);
+    }
+    for (const chk of scoped) {
       if (chk.checked) continue;
-      const { combined } = extractFieldKey(chk);
-      if (/\b(acknowledge|confirm|privacy|policy|datenschutz|terms|consent|einverstanden|richtig|accurate|wahrheitsgemäß|declaration|condition)\b/i.test(combined)) {
-        chk.click();
-        chk.checked = true;
-        chk.dispatchEvent(new Event("input", { bubbles: true }));
-        chk.dispatchEvent(new Event("change", { bubbles: true }));
-        checkedCount++;
+      const keyInfo = extractFieldKey(chk);
+      const isConsent = Core && typeof Core.isConsentCheckbox === "function"
+        ? Core.isConsentCheckbox(keyInfo)
+        : /\b(acknowledge|confirm|privacy|policy|datenschutz|terms|consent|einverstanden|richtig|accurate|wahrheitsgemäß|declaration|condition)\b/i.test(keyInfo.combined || "");
+      if (isConsent) {
+        markNeedsUser(chk, "Legal or consent statement. Read it and tick it yourself.");
       }
     }
-    return checkedCount;
+    return 0;
   }
 
   // Smart ATS Date Formatter
@@ -891,7 +1312,10 @@
   }
 
   // Convert Base64 string from background worker to File object
-  function base64ToFile(base64, filename, mimeType = "application/pdf") {
+  function base64ToFile(base64, filename, mimeType) {
+    if (!mimeType) {
+      mimeType = (Core && typeof Core.inferMimeType === "function") ? Core.inferMimeType(filename) : "application/pdf";
+    }
     const byteCharacters = atob(base64);
     const byteNumbers = new Array(byteCharacters.length);
     for (let i = 0; i < byteCharacters.length; i++) {
@@ -923,6 +1347,7 @@
       for (const f of uniqueFiles) {
         dataTransfer.items.add(f);
       }
+      captureFileUndo(fileInput);
       fileInput.files = dataTransfer.files;
 
       // Fire only the standard input/change events. A synthetic drop event on the
@@ -1016,8 +1441,8 @@
     ];
     if (appPathPatterns.some((rx) => rx.test(path))) return true;
 
-    // File-upload present = strong application signal
-    if (document.querySelector("input[type='file']")) return true;
+    // File-upload present = strong application signal (including shadow roots)
+    if (queryAllDeep("input[type='file']").length > 0) return true;
 
     // Known ATS hosts are always application contexts
     if (portal !== "generic") return true;
@@ -1771,18 +2196,9 @@
         },
         fill: async function(el, candidate, hasSeparateCountryCode, eeoPolicy) {
           if (!eeoPolicy || eeoPolicy === "skip") return false;
-          if (eeoPolicy === "decline") {
-            return await handleCustomDropdown(el, ["Decline", "I do not wish to answer", "Keine Angabe", "Prefer not to say", "No"]);
-          }
-          if (eeoPolicy === "fill") {
-            const isGender = /\b(gender|geschlecht)\b/i.test(el.name + " " + el.id);
-            if (isGender && candidate.gender) {
-              const aliases = candidate.gender === "male" ? ["Male", "Männlich", "Herr"] : (candidate.gender === "female" ? ["Female", "Weiblich", "Frau"] : [candidate.gender, "Diverse"]);
-              return await handleCustomDropdown(el, aliases);
-            }
-            return await handleCustomDropdown(el, ["Decline", "I do not wish to answer", "Keine Angabe", "Prefer not to say", "No"]);
-          }
-          return false;
+          // Never fill protected demographic answers from the profile.
+          // Only choose an explicit decline option when the user selected that policy.
+          return await handleCustomDropdown(el, ["Decline to state", "Decline", "I do not wish to answer", "Keine Angabe", "Prefer not to say"]);
         }
       }
     ],
@@ -2053,15 +2469,25 @@ function mountFloatingWidget() {
     parent.appendChild(copilotContainer);
   }
 
-    // Scoped active form container detection (dialogs, application forms, step panes)
+    // Scoped active form container detection (dialogs, application forms, step panes).
+  // Includes portal adapter selectors and open/closed shadow roots.
   function getActiveFormContainers() {
-    const dialogs = Array.from(document.querySelectorAll(
+    const portal = detectPortal();
+    let adapterSelectors = "";
+    try {
+      const adapter = Core && typeof Core.getPortalAdapter === "function" ? Core.getPortalAdapter(portal) : null;
+      if (adapter && Array.isArray(adapter.formSelectors) && adapter.formSelectors.length > 0) {
+        adapterSelectors = adapter.formSelectors.join(", ") + ", ";
+      }
+    } catch { }
+    const selector = adapterSelectors +
       "[role='dialog']:not([aria-hidden='true']), .modal.show, .modal.open, .application-modal, " +
       "[data-automation-id*='application'], form, [role='form'], " +
-      ".application-form, #application-form, .jobs-apply-form, [data-testid*='application-form']"
-    )).filter((el) => {
+      ".application-form, #application-form, .jobs-apply-form, [data-testid*='application-form']";
+    const dialogs = queryAllDeep(selector).filter((el) => {
+      if (el.closest && el.closest("#sarathi-floating-pill, #sarathi-review-panel, #sarathi-toast, .sarathi-copilot-container")) return false;
       if (el.offsetWidth === 0 && el.offsetHeight === 0) return false;
-      return !!el.querySelector("input, textarea, select");
+      return queryAllDeep(el, "input, textarea, select").length > 0;
     });
 
     // Deduplicate nested containers so outermost active boundary wins
@@ -2078,10 +2504,13 @@ function mountFloatingWidget() {
     if (!path) return null;
     if (preparedFiles[path]) return preparedFiles[path];
     const diskName = basenameFromPath(path);
-    const targetFilename = diskName && diskName.toLowerCase().endsWith(".pdf") ? diskName : (filename || "document.pdf");
+    const hasExt = (name) => Core && typeof Core.hasDocumentExtension === "function"
+      ? Core.hasDocumentExtension(name)
+      : /\.(pdf|docx?)$/i.test(String(name || ""));
+    const targetFilename = hasExt(diskName) ? diskName : (hasExt(filename) ? filename : (filename || "document.pdf"));
     const resp = await chrome.runtime.sendMessage({ action: "fetch_pdf_base64", path });
     if (resp && resp.success && resp.base64) {
-      const fileObj = base64ToFile(resp.base64, targetFilename);
+      const fileObj = base64ToFile(resp.base64, targetFilename, Core && Core.inferMimeType ? Core.inferMimeType(targetFilename) : undefined);
       if (fileObj) {
         preparedFiles[path] = fileObj;
         return fileObj;
@@ -2130,6 +2559,16 @@ function mountFloatingWidget() {
       }
       if (host.includes("analytical-software.de")) {
         return "HMS";
+      }
+    } catch { }
+
+    // 1b. Portal adapter company selectors (structured field), then generic DOM hints
+    try {
+      const adapter = Core && typeof Core.getPortalAdapter === "function" ? Core.getPortalAdapter(detectPortal()) : null;
+      for (const sel of (adapter && adapter.companySelectors) || []) {
+        const el = document.querySelector(sel);
+        const text = el ? String(el.textContent || "").replace(/\s+/g, " ").trim() : "";
+        if (text && text.length > 1 && text.length <= 100) return text;
       }
     } catch { }
 
@@ -2188,6 +2627,14 @@ function mountFloatingWidget() {
 
     const titleSelectors = "[data-automation-id*='jobTitle' i], [data-automation-id='jobPostingHeader'], [class*='job-title' i], [class*='jobTitle' i], [class*='posting-headline' i], [class*='JobTitle' i]";
     try {
+      const adapter = Core && typeof Core.getPortalAdapter === "function" ? Core.getPortalAdapter(detectPortal()) : null;
+      for (const sel of (adapter && adapter.positionSelectors) || []) {
+        document.querySelectorAll(sel).forEach((el) => {
+          if (el.closest("#sarathi-floating-pill, #sarathi-toast, .sarathi-copilot-container, #sarathi-review-panel")) return;
+          if (el.offsetWidth === 0 && el.offsetHeight === 0) return;
+          addCandidate(el.textContent, 3);
+        });
+      }
       document.querySelectorAll(titleSelectors).forEach((el) => {
         if (el.closest("#sarathi-floating-pill, #sarathi-toast, .sarathi-copilot-container")) return;
         if (el.offsetWidth === 0 && el.offsetHeight === 0) return;
@@ -2421,14 +2868,18 @@ function mountFloatingWidget() {
   // the CRM row's stored job_url.
   async function lookupAppData(company = "", position = "") {
     try {
-      const targetCo = company || extractCompanyFromPage();
-      const targetPosition = position || extractPositionFromPage();
+      const identity = getPageIdentity();
+      const targetCo = company || identity.company || extractCompanyFromPage();
+      const targetPosition = position || identity.position || extractPositionFromPage();
       const lookupResp = await chrome.runtime.sendMessage({
         action: "lookup_application",
         url: window.location.href,
         referrer: document.referrer || "",
         company: targetCo,
         position: targetPosition,
+        portal: identity.portal || detectPortal(),
+        job_id: identity.jobId || "",
+        identity_confidence: identity.confidence,
       });
       if (lookupResp && lookupResp.success && lookupResp.data) {
         cachedAppDataForHints = lookupResp.data;
@@ -2489,11 +2940,12 @@ function mountFloatingWidget() {
   const NON_DOCUMENT_FIELD_RE = /\b(?:photo(?:graph)?|foto|bewerbungsfoto|avatar|profile\s*(?:picture|image)|passport|id\s*card|identity\s*(?:card|document)|ausweis|signature|unterschrift|video|portfolio|work\s*sample|writing\s*sample|arbeitsprobe|führungszeugnis|polizeiliches\s+führungszeugnis|bild)\b/i;
 
   function inputAcceptsPdf(fileInput) {
+    if (Core && typeof Core.inputAcceptsAnyDocument === "function") return Core.inputAcceptsAnyDocument(fileInput);
     const accept = (fileInput.getAttribute("accept") || "").toLowerCase().trim();
     if (!accept) return true;
     const parts = accept.split(",").map((p) => p.trim()).filter(Boolean);
     if (parts.length === 0) return true;
-    return parts.some((p) => p.includes("pdf") || p === "*/*" || p === "application/*" || p.includes("octet-stream"));
+    return parts.some((p) => p.includes("pdf") || p.includes("doc") || p === "*/*" || p === "application/*" || p.includes("octet-stream"));
   }
 
   function detectDocumentIntents(text) {
@@ -2519,25 +2971,10 @@ function mountFloatingWidget() {
     return clean.split("/").filter(Boolean).pop() || "";
   }
 
-  // Collect file inputs from the document and open shadow roots.
+  // Collect file inputs from the document and open/closed shadow roots.
   function collectFileInputs() {
-    const found = [];
-    const seen = new Set();
     const selector = "input[type='file'], input[id$='-fu'], [data-sap-ui*='FileUploader'] input, .sapUiFldUpload input";
-    const visit = (scope) => {
-      if (!scope || typeof scope.querySelectorAll !== "function") return;
-      scope.querySelectorAll(selector).forEach((el) => {
-        if (seen.has(el)) return;
-        if ((el.getAttribute("type") || "").toLowerCase() !== "file") return;
-        seen.add(el);
-        found.push(el);
-      });
-      scope.querySelectorAll("*").forEach((el) => {
-        if (el.shadowRoot) visit(el.shadowRoot);
-      });
-    };
-    visit(document);
-    return found;
+    return queryAllDeep(selector).filter((el) => (el.getAttribute("type") || "").toLowerCase() === "file");
   }
 
   // A file input can be visually hidden (opacity/zero size) by design, so only
@@ -2691,9 +3128,13 @@ function mountFloatingWidget() {
     else if (intent === "certificates") { path = sources.certificates || sources.degree; }
     if (!path) return null;
     const diskName = basenameFromPath(path);
-    const filename = diskName && diskName.toLowerCase().endsWith(".pdf")
-      ? diskName
-      : (filenameHint || meta.fallbackFilename);
+    const hasExt = (name) => Core && typeof Core.hasDocumentExtension === "function"
+      ? Core.hasDocumentExtension(name)
+      : /\.(pdf|docx?)$/i.test(String(name || ""));
+    let filename = meta.fallbackFilename || "document.pdf";
+    if (hasExt(diskName)) filename = diskName;
+    else if (hasExt(filenameHint)) filename = filenameHint;
+    else if (filenameHint) filename = /\.[a-z0-9]+$/i.test(filenameHint) ? filenameHint : meta.fallbackFilename;
     return {
       path,
       filename,
@@ -2815,6 +3256,11 @@ function mountFloatingWidget() {
     if (!fileInput || !spec || !spec.path) return { success: false, reason: "no_document" };
     const prior = documentAlreadyAttached(fileInput, spec, attachedDocKeys, appData);
     if (prior.attached) return { success: false, reason: prior.reason };
+    const fileName = spec.filename || basenameFromPath(spec.path);
+    if (Core && typeof Core.isDocumentAccepted === "function" && !Core.isDocumentAccepted(fileInput, fileName)) {
+      markNeedsReview(fileInput, "This upload field does not accept this file type. Upload a supported file yourself.", fileName);
+      return { success: false, reason: "type_not_accepted" };
+    }
     const file = await getPreparedFileObj(spec.path, spec.filename, preparedFiles);
     if (!file) return { success: false, reason: "download_failed" };
     if (attachFileToInput(fileInput, file)) {
@@ -2836,6 +3282,11 @@ function mountFloatingWidget() {
       if (prior.attached) continue;
       const identities = fileIdentityTokens(spec);
       if (identities.some((token) => selectedIdentities.has(token))) continue;
+      const fileName = spec.filename || basenameFromPath(spec.path);
+      if (Core && typeof Core.isDocumentAccepted === "function" && !Core.isDocumentAccepted(fileInput, fileName)) {
+        markNeedsReview(fileInput, "This upload field does not accept this file type. Upload a supported file yourself.", fileName);
+        continue;
+      }
       const file = await getPreparedFileObj(spec.path, spec.filename, preparedFiles);
       if (file) {
         usable.push({ file, key: spec.key || spec.intent, spec });
@@ -3151,14 +3602,19 @@ function mountFloatingWidget() {
       return { success: false, filledCount: 0, attachedCount: 0, error: placeholderError };
     }
 
+    beginFillRun();
+    const pageIdentity = getPageIdentity(true);
+
     const nameParts = rawName.split(/\s+/);
     const firstName = profile.first_name || (nameParts.length > 1 ? nameParts.slice(0, -1).join(" ") : nameParts[0]);
     const lastName = profile.last_name || (nameParts.length > 1 ? nameParts[nameParts.length - 1] : "");
     const locationStr = profile.location || "";
 
-    // Parse structured telephony and German address via standards engine
-    const phoneInfo = parsePhoneNumber(profile.phone || "");
+    // Parse structured telephony and address via standards engine.
+    // The phone country comes from the profile, never a hardcoded +49.
     const addrInfo = parseAddress(profile);
+    const profileCountryIso = (getCountryCode(addrInfo.country || profile.country || "") || "DE").toUpperCase();
+    const phoneInfo = parsePhoneNumber(profile.phone || "", profileCountryIso);
 
     // Multi-tenant Candidate Profile Normalization (strictly derived from authenticated user's profile)
     const rawLangs = fullProfileData?.languages || profile.languages || {};
@@ -3235,7 +3691,7 @@ function mountFloatingWidget() {
     const prefetchResults = await Promise.allSettled([
       chrome.runtime.sendMessage({ action: "get_learned_fields" }),
       chrome.storage.local.get(["eeo_policy"]),
-      lookupAppData(extractCompanyFromPage(), extractPositionFromPage()),
+      lookupAppData(),
     ]);
     if (prefetchResults[0].status === "fulfilled" && prefetchResults[0].value?.success && prefetchResults[0].value.fields) {
       learnedFields = prefetchResults[0].value.fields;
@@ -3243,6 +3699,8 @@ function mountFloatingWidget() {
     if (prefetchResults[1].status === "fulfilled" && prefetchResults[1].value?.eeo_policy) {
       eeoPolicy = prefetchResults[1].value.eeo_policy;
     }
+    // Legacy "fill" policy is retired: never fill protected demographics from profile data.
+    if (eeoPolicy === "fill") eeoPolicy = "decline";
     if (prefetchResults[2].status === "fulfilled" && prefetchResults[2].value) {
       appData = prefetchResults[2].value;
     }
@@ -3250,7 +3708,7 @@ function mountFloatingWidget() {
     // 2. Pre-fill helpers, Text Inputs, Custom Dropdowns & Comboboxes if mode == "full"
     if (mode === "full") {
       try {
-        handlePhoneCountry();
+        handlePhoneCountry(profileCountryIso, addrInfo.country || profile.country || "");
         const yesNoCount = handleYesNoButtons(c);
         filledCount += yesNoCount;
         const radioCount = handleRadioQuestions(c);
@@ -3270,7 +3728,7 @@ function mountFloatingWidget() {
 
       const activeContainers = getActiveFormContainers();
       const inputSelector = "input:not([type='hidden']):not([type='checkbox']):not([type='radio']):not([type='file']):not([type='submit']):not([type='button']):not([type='reset']):not([type='password']):not([type='image']), textarea, select, button[data-automation-id*='Prompt'], button[data-automation-id*='country'], button[data-automation-id*='phone-device-type'], button[id*='country'], button[id*='phoneType'], button[id*='hereditary'], button[role='combobox']";
-      const inputs = Array.from(new Set(activeContainers.flatMap((container) => Array.from(container.querySelectorAll(inputSelector)))));
+      const inputs = Array.from(new Set(activeContainers.flatMap((container) => queryAllDeep(container, inputSelector))));
 
       for (const inp of inputs) {
         const type = (inp.getAttribute("type") || inp.tagName).toLowerCase();
@@ -3390,22 +3848,12 @@ function mountFloatingWidget() {
           if (c.relocation === true && await setFieldValue(inp, "Yes", ["willing to relocate", "relocate", "Yes", "Ja"])) { markStandard(); continue; }
         }
 
-        // Demographics / EEO: strictly isolated by eeoPolicy
+        // Demographics / EEO: never filled from profile data. Only an explicit decline
+        // option is selected when the user chose the decline policy.
         if (eeoPolicy !== "skip") {
-          if (/\b(gender|geschlecht)\b/i.test(combined)) {
-            let applied = false;
-            if (eeoPolicy === "fill") {
-              if (c.gender === "male") applied = await setFieldValue(inp, "Male", ["Male", "Männlich", "Herr"]);
-              else if (c.gender === "female") applied = await setFieldValue(inp, "Female", ["Female", "Weiblich", "Frau"]);
-              else if (c.gender) applied = await setFieldValue(inp, c.gender, [c.gender, "Diverse", "Divers"]);
-            }
-            if (!applied && (eeoPolicy === "decline" || eeoPolicy === "fill")) {
-              applied = await setFieldValue(inp, "Decline", ["Decline", "I do not wish to answer", "Keine Angabe", "Prefer not to say", "No"]);
-            }
+          if (/\b(gender|geschlecht|hispanic|latino|race|ethnicity|veteran|military|disability)\b/i.test(combined)) {
+            const applied = await setFieldValue(inp, "Decline", ["Decline to state", "Decline", "Prefer not to say", "I do not wish to answer", "Keine Angabe", "No"]);
             if (applied) { markStandard(); continue; }
-          }
-          if (/\b(hispanic|latino|race|ethnicity|veteran|military)\b/i.test(combined) && eeoPolicy === "decline") {
-            if (await setFieldValue(inp, "Decline", ["Decline", "Prefer not to say", "I do not wish to answer", "No", "I am not a protected veteran"])) { markStandard(); continue; }
           }
         }
 
@@ -3477,7 +3925,7 @@ function mountFloatingWidget() {
     const attachedDocKeys = new Set();
     try {
       if (!appData) {
-        appData = await lookupAppData(extractCompanyFromPage(), extractPositionFromPage());
+        appData = await lookupAppData();
       }
 
       // If no CRM entry exists, notify user that no tailored documents are available
@@ -3486,9 +3934,14 @@ function mountFloatingWidget() {
       }
 
       if (appData) {
-        const attachSummary = await attachAllDocumentsWithAddFallback({ appData, attachedDocKeys, preparedFiles });
-        attachedCount += attachSummary.attachedCount;
-        attachedFileResults.push(...(attachSummary.files || []));
+        if (!isLookupConfidentForDocs(appData)) {
+          noteReview("Documents", "The CRM match is weak, so documents were not attached. Check the company and role, then attach again.", `${appData.company || ""} ${appData.position || ""}`.trim());
+          showToast("Documents not attached: the CRM match is not sure. Check company and role first.", "warning");
+        } else {
+          const attachSummary = await attachAllDocumentsWithAddFallback({ appData, attachedDocKeys, preparedFiles });
+          attachedCount += attachSummary.attachedCount;
+          attachedFileResults.push(...(attachSummary.files || []));
+        }
       }
     } catch (fErr) {
       console.warn("[Sarathi] Document attachment error:", fErr);
@@ -3522,6 +3975,16 @@ function mountFloatingWidget() {
       }
     }
 
+    // Review panel: show identity, AI review items, legal checkboxes and empty required fields.
+    recordIdentityReview(pageIdentity);
+    try {
+      const adapter = Core && typeof Core.getPortalAdapter === "function" ? Core.getPortalAdapter(pageIdentity.portal) : null;
+      if (adapter && adapter.multiStep) {
+        noteReview("Multi-step form", "This portal has more than one step. Fill and review each step yourself. Sarathi never clicks Next or Submit.");
+      }
+    } catch { }
+    renderReviewPanel({ identity: pageIdentity });
+
     // STRICT SAFETY CONTRACT: Never submit automatically!
     const attachedFileNames = attachedFileResults.map((f) => f && f.name).filter(Boolean);
     const totalFilled = filledCount + attachedCount;
@@ -3534,6 +3997,17 @@ function mountFloatingWidget() {
       aiError,
       attachedCount,
       attachedFiles: attachedFileNames,
+      needsReviewCount: (lastFillReport && lastFillReport.review.length) || 0,
+      needsUserCount: (lastFillReport && lastFillReport.needsUser.length) || 0,
+      identity: {
+        portal: pageIdentity.portal,
+        company: pageIdentity.company,
+        position: pageIdentity.position,
+        jobId: pageIdentity.jobId,
+        confidence: pageIdentity.confidence,
+        needsConfirm: pageIdentity.needsConfirm,
+        conflict: pageIdentity.conflict,
+      },
     };
   }
 
@@ -3811,7 +4285,7 @@ function mountFloatingWidget() {
     const seenElements = new Set();
     const rawElements = [];
     for (const container of containers) {
-      for (const el of container.querySelectorAll(selector)) {
+      for (const el of queryAllDeep(container, selector)) {
         if (seenElements.has(el)) continue;
         seenElements.add(el);
         rawElements.push(el);
@@ -3862,7 +4336,10 @@ function mountFloatingWidget() {
       if (onlyUnfilled) {
         if (el.tagName === "SELECT" && el.value && el.value !== "---" && el.selectedIndex > 0) continue;
         if (type === "radio") {
-          if (el.name && document.querySelector(`input[type='radio'][name="${CSS.escape(el.name)}"]:checked`)) continue;
+          const checkedRadio = el.name
+            ? (document.querySelector(`input[type='radio'][name="${CSS.escape(el.name)}"]:checked`) || queryAllDeep(`input[type='radio'][name="${CSS.escape(el.name)}"]`).find((r) => r.checked))
+            : null;
+          if (checkedRadio) continue;
           if (el.checked) continue;
         }
         if (type === "checkbox" && el.checked) continue;
@@ -3919,6 +4396,11 @@ function mountFloatingWidget() {
         }
       }
 
+      // Legal, consent, EEO and other red-tier fields are never sent to AI.
+      if (Core && typeof Core.isRedTierField === "function" && Core.isRedTierField({ ...keyInfo, context, type, tag })) {
+        continue;
+      }
+
       let required = Boolean(el.required || el.getAttribute("aria-required") === "true" || (keyInfo.label && keyInfo.label.includes("*")) || rawLabel.includes("*"));
       if (type === "radio" && el.name) {
         const siblings = Array.from(document.querySelectorAll(`input[type='radio'][name="${CSS.escape(el.name)}"]`));
@@ -3967,11 +4449,13 @@ function mountFloatingWidget() {
     }
 
     if (!presetFields) {
+      beginFillRun();
       showToast(`⏳ AI inspecting and resolving ${fields.length} form fields...`, "info");
     }
 
-    let company = extractCompanyFromPage();
-    let position = extractPositionFromPage();
+    const pageIdentity = getPageIdentity(true);
+    const company = pageIdentity.company || extractCompanyFromPage();
+    const position = pageIdentity.position || extractPositionFromPage();
 
     const descEl = document.querySelector(".job-description, #job-description, [data-automation-id*='jobPostingDescription'], main, article");
     const description = descEl ? descEl.textContent.trim().slice(0, 3000) : "";
@@ -4001,20 +4485,58 @@ function mountFloatingWidget() {
     let appData = presetAppData;
     if (!appData) {
       try {
-        appData = await lookupAppData(company, position);
+        appData = await lookupAppData();
       } catch { }
     }
 
     let filledCount = 0;
     let attachedCount = 0;
     const attachedFileResults = [];
+    const fieldById = new Map(fields.map((field) => [field.field_id, field]));
+    const skippedDecisions = { lowConfidence: 0, invalid: 0, needsReview: 0, needsUser: 0 };
 
     for (const res of resp.resolutions) {
       if (!res.field_id || res.action === "skip") continue;
-      if (res.action !== "click" && res.action !== "attach_document" && (!res.value || String(res.value).trim() === "")) continue;
+      const fieldMeta = fieldById.get(res.field_id);
+      if (!fieldMeta) continue;
 
-      const el = document.querySelector(`[data-sarathi-field-id="${res.field_id}"]`);
+      const el = findFieldElement(res.field_id);
       if (!el) continue;
+
+      const decision = Core && typeof Core.validateAiResolution === "function"
+        ? Core.validateAiResolution(fieldMeta, res)
+        : { apply: true, status: "apply", value: res.value, canonicalValue: res.value };
+
+      if (decision.status === "needs_user") {
+        skippedDecisions.needsUser++;
+        markNeedsUser(el, "AI must not answer this field. Answer it yourself.");
+        continue;
+      }
+      if (decision.status === "review") {
+        skippedDecisions.needsReview++;
+        const reason = decision.reason === "option_not_found"
+          ? "AI suggestion did not match the form options. Pick an option yourself."
+          : (decision.reason === "invalid_email" || decision.reason === "invalid_number" || decision.reason === "invalid_url")
+            ? "AI suggestion has an invalid format. Check or replace it."
+            : "AI is not sure about this answer. Check it before you submit.";
+        markNeedsReview(el, reason, decision.suggestion || res.value || "");
+        continue;
+      }
+      if (!decision.apply) {
+        skippedDecisions.lowConfidence++;
+        if (lastFillReport) lastFillReport.skipped.push({ label: describeField(el), reason: decision.reason || "skipped" });
+        continue;
+      }
+
+      const resolvedValue = decision.canonicalValue || res.value || "";
+      const effectiveAction = res.action === "click" || res.action === "attach_document"
+        ? res.action
+        : (res.action === "select_option" ? "select_option" : "set_value");
+      if (effectiveAction !== "click" && effectiveAction !== "attach_document" && !String(resolvedValue).trim()) {
+        skippedDecisions.needsReview++;
+        markNeedsReview(el, "AI returned no value for this field. Fill it yourself.");
+        continue;
+      }
 
       try {
         const isRadio = el.type === "radio";
@@ -4028,7 +4550,7 @@ function mountFloatingWidget() {
 
         if (isRadio) {
           // The field is one radio group. Find the option that matches the AI answer.
-          const valLower = String(res.value || "").trim().toLowerCase();
+          const valLower = String(resolvedValue || "").trim().toLowerCase();
           const groupRadios = el.name
             ? Array.from(document.querySelectorAll(`input[type='radio'][name="${CSS.escape(el.name)}"]`))
             : [el];
@@ -4048,38 +4570,57 @@ function mountFloatingWidget() {
           }
           if (!target && res.action === "click") target = el;
           if (target) {
+            captureUndoSnapshot(target);
             target.checked = true;
             target.click();
             target.dispatchEvent(new Event("input", { bubbles: true }));
             target.dispatchEvent(new Event("change", { bubbles: true }));
-            markAi(target, `AI Resolved (${Math.round((res.confidence || 1) * 100)}%): ${res.reasoning || res.semantic_intent}`);
+            markUndoApplied(target);
+            markAi(target, `AI Resolved (${Math.round((decision.confidence || 1) * 100)}%): ${res.reasoning || res.semantic_intent}`);
+          } else {
+            skippedDecisions.needsReview++;
+            markNeedsReview(el, "AI radio answer did not match any option. Pick one yourself.", resolvedValue);
           }
         } else if (isCheckbox) {
-          const valLower = String(res.value || "").trim().toLowerCase();
+          if (Core && typeof Core.isConsentCheckbox === "function" && Core.isConsentCheckbox(fieldMeta)) {
+            skippedDecisions.needsUser++;
+            markNeedsUser(el, "Legal or consent statement. Read it and tick it yourself.");
+            continue;
+          }
+          const valLower = String(resolvedValue || "").trim().toLowerCase();
           const shouldCheck = res.action === "click" || ["yes", "ja", "true", "1", "agree", "accept", "checked", "click"].includes(valLower);
           if (shouldCheck && !el.checked) {
+            captureUndoSnapshot(el);
             el.checked = true;
             el.click();
             el.dispatchEvent(new Event("input", { bubbles: true }));
             el.dispatchEvent(new Event("change", { bubbles: true }));
+            markUndoApplied(el);
             markAi(el, `AI Checked: ${res.reasoning || res.semantic_intent}`);
           }
         } else if (isSelect || res.action === "select_option") {
-          const ok = await setFieldValue(el, res.value);
-          if (ok) markAi(el, `AI Selected Option: ${res.value}`);
+          const ok = await setFieldValue(el, resolvedValue);
+          if (ok) markAi(el, `AI Selected Option: ${resolvedValue}`);
+          else {
+            skippedDecisions.invalid++;
+            markNeedsReview(el, "AI option could not be applied. Pick the option yourself.", resolvedValue);
+          }
         } else if (res.action === "click") {
           el.click();
           markAi(el, `AI Clicked: ${res.reasoning || res.semantic_intent}`);
         } else if (res.action === "set_value") {
-          if (setNativeValue(el, res.value)) {
+          if (setNativeValue(el, resolvedValue)) {
             el.classList.add("sarathi-ai-filled");
-            el.title = `AI Resolved (${Math.round((res.confidence || 1) * 100)}%): ${res.reasoning || res.semantic_intent}`;
+            el.title = `AI Resolved (${Math.round((decision.confidence || 1) * 100)}%): ${res.reasoning || res.semantic_intent}`;
             filledCount++;
+          } else {
+            skippedDecisions.invalid++;
+            markNeedsReview(el, "AI value could not be applied. Check this field.", resolvedValue);
           }
-        } else if (res.action === "attach_document" && appData) {
+        } else if (res.action === "attach_document" && appData && isLookupConfidentForDocs(appData)) {
           const attachRes = await resolveAndAttachDocument({
             fileInput: el,
-            intentOrText: `${res.semantic_intent || ""} ${res.value || ""}`,
+            intentOrText: `${res.semantic_intent || ""} ${resolvedValue || ""}`,
             appData,
             attachedDocKeys,
             preparedFiles,
@@ -4101,18 +4642,36 @@ function mountFloatingWidget() {
       if (!presetFields) {
       try {
         if (!appData) {
-          appData = await lookupAppData(company, position);
+          appData = await lookupAppData();
         }
 
         if (appData) {
-          const attachSummary = await attachAllDocumentsWithAddFallback({ appData, attachedDocKeys, preparedFiles });
-          attachedCount += attachSummary.attachedCount;
-          attachedFileResults.push(...(attachSummary.files || []));
+          if (!isLookupConfidentForDocs(appData)) {
+            noteReview("Documents", "The CRM match is weak, so documents were not attached. Check the company and role, then attach again.", `${appData.company || ""} ${appData.position || ""}`.trim());
+            showToast("Documents not attached: the CRM match is not sure. Check company and role first.", "warning");
+          } else {
+            const attachSummary = await attachAllDocumentsWithAddFallback({ appData, attachedDocKeys, preparedFiles });
+            attachedCount += attachSummary.attachedCount;
+            attachedFileResults.push(...(attachSummary.files || []));
+          }
         }
       } catch (fErr) {
         console.warn("[Sarathi AI] Document attachment error:", fErr);
       }
       }
+
+    if (!presetFields) {
+      recordIdentityReview(pageIdentity);
+      try {
+        const adapter = Core && typeof Core.getPortalAdapter === "function" ? Core.getPortalAdapter(pageIdentity.portal) : null;
+        if (adapter && adapter.multiStep) {
+          noteReview("Multi-step form", "This portal has more than one step. Fill and review each step yourself. Sarathi never clicks Next or Submit.");
+        }
+      } catch { }
+      renderReviewPanel({ identity: pageIdentity });
+    }
+    const reportNeedsUser = presetFields ? skippedDecisions.needsUser : ((lastFillReport && lastFillReport.needsUser.length) || skippedDecisions.needsUser);
+    const reportNeedsReview = presetFields ? skippedDecisions.needsReview : ((lastFillReport && lastFillReport.review.length) || skippedDecisions.needsReview);
 
     const totalApplied = filledCount + attachedCount;
     if (totalApplied === 0 && resp.resolutions.length > 0) {
@@ -4126,6 +4685,9 @@ function mountFloatingWidget() {
         attachedFiles: attachedFileResults.map((f) => f && f.name).filter(Boolean),
         totalInspected: fields.length,
         resolvedCount: resp.resolutions.length,
+        needsReviewCount: reportNeedsReview,
+        needsUserCount: reportNeedsUser,
+        skippedCount: skippedDecisions.lowConfidence + skippedDecisions.invalid,
       };
     }
     if (!presetFields) {
@@ -4138,6 +4700,18 @@ function mountFloatingWidget() {
       attachedFiles: attachedFileResults.map((f) => f && f.name).filter(Boolean),
       totalInspected: fields.length,
       resolvedCount: resp.resolutions.length,
+      needsReviewCount: reportNeedsReview,
+      needsUserCount: reportNeedsUser,
+      skippedCount: skippedDecisions.lowConfidence + skippedDecisions.invalid,
+      identity: {
+        portal: pageIdentity.portal,
+        company: pageIdentity.company,
+        position: pageIdentity.position,
+        jobId: pageIdentity.jobId,
+        confidence: pageIdentity.confidence,
+        needsConfirm: pageIdentity.needsConfirm,
+        conflict: pageIdentity.conflict,
+      },
     };
   }
 
@@ -4181,7 +4755,7 @@ function mountFloatingWidget() {
 
     if (request.action === "inspect_fields") {
       try {
-        const inputs = Array.from(document.querySelectorAll("input, textarea, select"));
+        const inputs = queryAllDeep("input, textarea, select");
         const inspected = [];
         const seen = new Set();
 
@@ -4204,8 +4778,8 @@ function mountFloatingWidget() {
           }
         }
 
-        const fileInputs = document.querySelectorAll("input[type='file']").length;
-        const textareas = document.querySelectorAll("textarea").length;
+        const fileInputs = queryAllDeep("input[type='file']").length;
+        const textareas = queryAllDeep("textarea").length;
 
         sendResponse({
           success: true,
@@ -4223,6 +4797,14 @@ function mountFloatingWidget() {
 
   // Initialize on page load (support immediate run under document_idle)
   function init() {
+    registerFrame();
+    // Re-register when the tab regains focus or becomes visible (for example
+    // after the background service worker restarted and lost its frame map).
+    window.addEventListener("focus", registerFrame);
+    window.addEventListener("pageshow", registerFrame);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") registerFrame();
+    });
     mountFloatingWidget();
     injectCopilotButtons();
     autoDiscoverAtsOnPage();
@@ -4250,6 +4832,7 @@ function mountFloatingWidget() {
       const currentUrl = window.location.href;
       if (currentUrl !== lastDiscoveryUrl) {
         lastDiscoveryUrl = currentUrl;
+        registerFrame();
         autoDiscoverAtsOnPage();
         checkAggregatorApplyButtons();
       }

@@ -62,8 +62,8 @@ def test_manifest_and_shared_engine_cover_all_database_portals():
         assert host_patterns[portal] in matches, f"Missing manifest host for {portal}"
     assert "https://*.stepstone.de/*" in matches
 
-    # Shared engine is loaded before content.js and popup.js uses it too.
-    assert MANIFEST["content_scripts"][0]["js"][:2] == ["form_engine.js", "content.js"]
+    # Shared core and engine load before content.js; popup.js uses them too.
+    assert MANIFEST["content_scripts"][0]["js"][:3] == ["autofill_core.js", "form_engine.js", "content.js"]
     engine_js = pathlib.Path("extension/form_engine.js").read_text(encoding="utf-8")
     content_js = pathlib.Path("extension/content.js").read_text(encoding="utf-8")
     popup_html = pathlib.Path("extension/popup.html").read_text(encoding="utf-8")
@@ -71,6 +71,7 @@ def test_manifest_and_shared_engine_cover_all_database_portals():
         assert f'id: "{portal}"' in engine_js
     assert "SarathiFormEngine" in content_js
     assert "form_engine.js" in popup_html
+    assert "autofill_core.js" in popup_html
 
 
 def test_manifest_version_matches_popup_and_docs():
