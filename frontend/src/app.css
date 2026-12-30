@@ -3167,8 +3167,8 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 select,
 textarea {
   background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: 9px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
   color: var(--fg);
   transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
 }

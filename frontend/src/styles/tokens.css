@@ -1,6 +1,7 @@
 /* ==========================================================================
-   Saarathi Design Tokens — Apple-clean direction (DESIGN.md)
-   Light + dark parity. Flat hairline surfaces. Status colours are semantic.
+   Saarathi Design Tokens — Warm Ledger (DESIGN.md)
+   Warm paper, espresso ink, oxide/terracotta accent, Fraunces + Inter.
+   Light + dark parity. Flat hairline surfaces. AA-verified contrast.
    ========================================================================== */
 
 :root,
@@ -8,36 +9,36 @@
 .dark {
   color-scheme: dark;
 
-  /* Surfaces (DESIGN.md Dark) */
-  --bg: #000000;
-  --bg-raised: #1c1c1e;
-  --bg-card: #1c1c1e;
-  --bg-sunken: #1c1c1e;
-  --bg-hover: #2c2c2e;
-  --bg-elevated: #2c2c2e;
-  --bg-input: #1c1c1e;
+  /* Surfaces: warm espresso ink */
+  --bg: #12100d;
+  --bg-raised: #1a1713;
+  --bg-card: #171410;
+  --bg-sunken: #0c0a08;
+  --bg-hover: #24201a;
+  --bg-elevated: #201c16;
+  --bg-input: var(--bg-sunken);
   --bg-panel: var(--bg-raised);
   --bg-dark: var(--bg);
 
-  /* Type */
-  --fg: #f5f5f7;
-  --fg-2: #a1a1a6;
-  --fg-3: #a1a1a6;
+  /* Type (AA+ verified: #f4efe6 = 16.58:1, #c9c0b2 = 10.20:1, #a19888 = 6.44:1) */
+  --fg: #f4efe6;
+  --fg-2: #c9c0b2;
+  --fg-3: #a19888;
 
-  /* Hairlines */
-  --border: #38383a;
-  --border-strong: #48484a;
-  --border-control: #636366;
+  /* Hairlines & control boundaries (#746c60 on #171410 = 3.55:1, on #0c0a08 = 3.82:1) */
+  --border: rgba(244, 239, 230, 0.13);
+  --border-strong: rgba(244, 239, 230, 0.26);
+  --border-control: #746c60;
   --border-color: var(--border);
   --border-focus: var(--accent);
 
-  /* Accent: primary action, links, focus, selected state only */
-  --accent: #2997ff;
-  --accent-hover: #47a6ff;
-  --accent-ink: #000000;
-  --accent-on: #000000;
-  --accent-soft: rgba(41, 151, 255, 0.14);
-  --accent-border: rgba(41, 151, 255, 0.4);
+  /* One restrained accent: oxide / terracotta (#24120b ink = 6.98:1) */
+  --accent: #e28b6c;
+  --accent-hover: #f0a58a;
+  --accent-ink: #24120b;
+  --accent-on: #24120b;
+  --accent-soft: rgba(226, 139, 108, 0.14);
+  --accent-border: rgba(226, 139, 108, 0.38);
   --accent-gradient: none;
   --accent-gradient-hover: none;
   --accent-primary: var(--accent);
@@ -53,26 +54,26 @@
   --accent-brass-soft: var(--accent-soft);
 
   /* Semantic status colours only */
-  --green: #30d158;
-  --green-soft: rgba(48, 209, 88, 0.14);
-  --green-border: rgba(48, 209, 88, 0.36);
+  --green: #7bcfa6;
+  --green-soft: rgba(123, 207, 166, 0.13);
+  --green-border: rgba(123, 207, 166, 0.34);
 
-  --amber: #ff9f0a;
-  --amber-soft: rgba(255, 159, 10, 0.14);
-  --amber-border: rgba(255, 159, 10, 0.36);
+  --amber: #e3b25f;
+  --amber-soft: rgba(227, 178, 95, 0.13);
+  --amber-border: rgba(227, 178, 95, 0.34);
 
-  --red: #ff6961;
-  --red-soft: rgba(255, 105, 97, 0.14);
-  --red-border: rgba(255, 105, 97, 0.36);
+  --red: #f2938b;
+  --red-soft: rgba(242, 147, 139, 0.13);
+  --red-border: rgba(242, 147, 139, 0.34);
 
   /* Neutralized legacy tokens: no purple / neon cyan branding */
-  --cyan: #a1a1a6;
-  --cyan-soft: rgba(161, 161, 166, 0.12);
-  --cyan-border: #38383a;
+  --cyan: #a19888;
+  --cyan-soft: rgba(161, 152, 136, 0.12);
+  --cyan-border: rgba(244, 239, 230, 0.2);
 
-  --purple: #a1a1a6;
-  --purple-soft: rgba(161, 161, 166, 0.12);
-  --purple-border: #38383a;
+  --purple: #a19888;
+  --purple-soft: rgba(161, 152, 136, 0.12);
+  --purple-border: rgba(244, 239, 230, 0.2);
 
   /* Stage visuals */
   --stage-applied: var(--accent);
@@ -105,8 +106,8 @@
   /* Elevation: flat hairlines; shadow only for menus, sheets, dialogs */
   --shadow-sm: none;
   --shadow-card: none;
-  --shadow-md: 0 12px 32px -12px rgba(0, 0, 0, 0.65);
-  --shadow-lg: 0 24px 60px -18px rgba(0, 0, 0, 0.78);
+  --shadow-md: 0 14px 36px -14px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, 0.7);
   --shadow: var(--shadow-md);
   --card-highlight: none;
   --glass-blur: none;
@@ -129,7 +130,7 @@
   --reading-max-width: 720px;
   --control-h: 44px;
 
-  /* Type scale (DESIGN.md) */
+  /* Type scale */
   --text-xs: 0.75rem;      /* 12 / 16 caption */
   --text-sm: 0.875rem;     /* 14 / 20 small */
   --text-md: 0.875rem;     /* 14 / 20 small */
@@ -147,10 +148,10 @@
   --bp-lg: 1024px;
   --bp-xl: 1200px;
 
-  /* System sans stack (DESIGN.md) */
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
+  /* Typography stacks (self-hosted via @fontsource) */
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Legacy bridge tokens */
   --text-primary: var(--fg);
@@ -161,36 +162,36 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  /* Surfaces (DESIGN.md Light) */
-  --bg: #fbfbfd;
-  --bg-raised: #ffffff;
-  --bg-card: #ffffff;
-  --bg-sunken: #f5f5f7;
-  --bg-hover: #f2f2f7;
-  --bg-elevated: #ffffff;
-  --bg-input: #f5f5f7;
+  /* Surfaces: warm paper */
+  --bg: #f5f1e8;
+  --bg-raised: #fffcf5;
+  --bg-card: #fffcf5;
+  --bg-sunken: #ece6da;
+  --bg-hover: #e6dfd2;
+  --bg-elevated: #f0ebe1;
+  --bg-input: var(--bg-sunken);
   --bg-panel: var(--bg-raised);
   --bg-dark: var(--bg);
 
-  /* Type (AA contrast verified: #6E6E73 on #FFFFFF = 5.08:1, #1D1D1F = 16.9:1) */
-  --fg: #1d1d1f;
-  --fg-2: #6e6e73;
-  --fg-3: #6e6e73;
+  /* Type (AA+ verified: #1d1a15 = 15.39:1, #4b4438 = 9.39:1, #6d6456 = 5.68:1) */
+  --fg: #1d1a15;
+  --fg-2: #4b4438;
+  --fg-3: #6d6456;
 
-  /* Hairlines */
-  --border: #d2d2d7;
-  --border-strong: #b8b8be;
-  --border-control: #86868b;
+  /* Hairlines & control boundaries (#7d7466 on #fffcf5 = 4.49:1, on #ece6da = 3.70:1) */
+  --border: rgba(29, 26, 21, 0.13);
+  --border-strong: rgba(29, 26, 21, 0.26);
+  --border-control: #7d7466;
   --border-color: var(--border);
   --border-focus: var(--accent);
 
-  /* Accent: #0066CC (white text contrast = 5.56:1 AA) */
-  --accent: #0066cc;
-  --accent-hover: #0055b3;
-  --accent-ink: #ffffff;
-  --accent-on: #ffffff;
-  --accent-soft: rgba(0, 102, 204, 0.09);
-  --accent-border: rgba(0, 102, 204, 0.34);
+  /* Accent: oxide / terracotta (#fff9f2 ink = 6.53:1) */
+  --accent: #9a3d29;
+  --accent-hover: #7c2f1e;
+  --accent-ink: #fff9f2;
+  --accent-on: #fff9f2;
+  --accent-soft: rgba(154, 61, 41, 0.08);
+  --accent-border: rgba(154, 61, 41, 0.32);
   --accent-gradient: none;
   --accent-gradient-hover: none;
   --accent-primary: var(--accent);
@@ -205,27 +206,27 @@
   --accent-brass: var(--accent);
   --accent-brass-soft: var(--accent-soft);
 
-  /* Semantic status colours (AA-adjusted from DESIGN.md) */
-  --green: #1d7231;
-  --green-soft: rgba(29, 114, 49, 0.09);
-  --green-border: rgba(29, 114, 49, 0.32);
+  /* Semantic status colours (AA+ verified) */
+  --green: #1e6a48;
+  --green-soft: rgba(30, 106, 72, 0.09);
+  --green-border: rgba(30, 106, 72, 0.3);
 
-  --amber: #b25000;
-  --amber-soft: rgba(178, 80, 0, 0.1);
-  --amber-border: rgba(178, 80, 0, 0.32);
+  --amber: #84560f;
+  --amber-soft: rgba(132, 86, 15, 0.09);
+  --amber-border: rgba(132, 86, 15, 0.3);
 
-  --red: #d70015;
-  --red-soft: rgba(215, 0, 21, 0.09);
-  --red-border: rgba(215, 0, 21, 0.3);
+  --red: #a3352f;
+  --red-soft: rgba(163, 53, 47, 0.08);
+  --red-border: rgba(163, 53, 47, 0.3);
 
   /* Neutralized legacy tokens: no purple / neon cyan branding */
-  --cyan: #6e6e73;
-  --cyan-soft: rgba(110, 110, 115, 0.08);
-  --cyan-border: #d2d2d7;
+  --cyan: #6d6456;
+  --cyan-soft: rgba(109, 100, 86, 0.09);
+  --cyan-border: rgba(29, 26, 21, 0.2);
 
-  --purple: #6e6e73;
-  --purple-soft: rgba(110, 110, 115, 0.08);
-  --purple-border: #d2d2d7;
+  --purple: #6d6456;
+  --purple-soft: rgba(109, 100, 86, 0.09);
+  --purple-border: rgba(29, 26, 21, 0.2);
 
   --stage-applied: var(--accent);
   --stage-screening: var(--amber);
@@ -235,8 +236,8 @@
 
   --shadow-sm: none;
   --shadow-card: none;
-  --shadow-md: 0 12px 32px -12px rgba(29, 29, 31, 0.16);
-  --shadow-lg: 0 24px 60px -20px rgba(29, 29, 31, 0.24);
+  --shadow-md: 0 14px 36px -14px rgba(29, 26, 21, 0.22);
+  --shadow-lg: 0 24px 60px -20px rgba(29, 26, 21, 0.3);
   --shadow: var(--shadow-md);
   --card-highlight: none;
   --glass-blur: none;

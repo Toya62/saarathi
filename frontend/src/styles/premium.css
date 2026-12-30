@@ -1,11 +1,11 @@
 /* ==========================================================================
-   Saarathi Apple-clean UI Layer (DESIGN.md)
-   Flat hairline surfaces, system sans typography, restrained accent.
+   Saarathi Warm Ledger UI Layer (DESIGN.md)
+   Warm paper + ink + oxide accent. Flat hairline surfaces. Fraunces + Inter.
    Loaded after app.css, before per-view styles.
    ========================================================================== */
 
 :root {
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
   --font-body: var(--font-sans);
   --duration-instant: 60ms;
   --duration-fast: 150ms;
@@ -58,7 +58,7 @@ h1,
 .kjc-page-title,
 .kjc-dash-title-row h1,
 .kjc-profile-name {
-  font-family: var(--font-sans);
+  font-family: var(--font-display);
   font-weight: 600;
   font-size: 2rem;
   line-height: 1.125;
@@ -71,8 +71,8 @@ h2,
 .kjc-card-title,
 .kjc-section-title,
 .kjc-dash-section-title {
-  font-family: var(--font-sans);
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-weight: 500;
   font-size: 1.5rem;
   line-height: 1.167;
   letter-spacing: -0.015em;
@@ -657,7 +657,7 @@ select {
 .kjc-empty-state h3,
 .kjc-empty-title {
   margin: 4px 0 0;
-  font-family: var(--font-sans);
+  font-family: var(--font-display);
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -959,8 +959,8 @@ select {
 .kjc-auth-input {
   min-height: 44px;
   background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
   color: var(--fg);
 }
 
