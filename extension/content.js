@@ -1579,6 +1579,19 @@
   // that are actually an application form, not arbitrary pages with a couple of
   // text inputs (search bars, generic contact forms, etc.).
   function isApplicationFormUrl() {
+    const host = (window.location.hostname || "").toLowerCase();
+    const port = window.location.port || "";
+    // Never mount the floating autofill widget on Saarathi's own dashboard.
+    if (
+      host === "saarathi.dev" ||
+      host.endsWith(".saarathi.dev") ||
+      host === "karriere-pipeline.duckdns.org" ||
+      host === "karriere-dev.duckdns.org" ||
+      ((host === "localhost" || host === "127.0.0.1") && (port === "8000" || port === "8001"))
+    ) {
+      return false;
+    }
+
     const path = (window.location.pathname || "").toLowerCase();
     const portal = detectPortal();
 
