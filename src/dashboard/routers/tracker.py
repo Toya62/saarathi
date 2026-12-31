@@ -5,6 +5,7 @@ import os
 import re
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 import pandas as pd
 from pydantic import BaseModel
@@ -255,6 +256,14 @@ def _company_signal_score(
     return score
 
 
+def _url_host(url: str) -> str:
+    try:
+        host = (urlparse(str(url or "")).netloc or "").lower().strip()
+        return host[4:] if host.startswith("www.") else host
+    except Exception:
+        return ""
+
+
 def _score_lookup_candidate(
     *,
     canon_candidates: list[str],
@@ -281,7 +290,13 @@ def _score_lookup_candidate(
     row_ids = _extract_job_ids(row_url)
     url_exact = bool(row_canon and canon_candidates and row_canon in canon_candidates)
     id_match = bool(target_ids and row_ids and (target_ids & row_ids))
-    id_conflict = bool(target_ids and row_ids and not (target_ids & row_ids))
+    # Only treat differing numeric/ATS IDs as a hard conflict on the same host.
+    # Aggregator -> employer ATS redirects (e.g. LinkedIn -> Personio) use
+    # unrelated ID schemes and must fall through to company + title matching.
+    row_host = _url_host(row_url)
+    target_hosts = {_url_host(u) for u in canon_candidates if _url_host(u)}
+    same_host = bool(row_host and target_hosts and row_host in target_hosts)
+    id_conflict = bool(target_ids and row_ids and not (target_ids & row_ids) and (same_host or not target_hosts or not row_host))
     company_score = _company_signal_score(
         target_co_lower, target_co_slug, ats_slugs, row_company
     )
