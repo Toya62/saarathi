@@ -352,6 +352,20 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
     noticeEl.textContent = panelNotice.text;
   }
 
+  function pollingIntervalMinutes(s: GmailStatusResponse): number {
+    const polling = s.polling || {};
+    return Number(polling.interval_minutes || 0) || Math.max(1, Math.round(Number(polling.interval_seconds || 1800) / 60));
+  }
+
+  function isWatchOnlyUnconfigured(s: GmailStatusResponse): boolean {
+    if (!s.connected) return false;
+    if (s.sync_health === "needs_reconnect") return false;
+    if (s.sync_health === "connected") return false;
+    if (s.last_error_code === "watch_not_configured") return true;
+    const reason = String(s.sync_health_reason || s.last_error || "").toLowerCase();
+    return s.watch?.status === "not_configured" && (!reason || reason.includes("push notifications are not configured") || reason.includes("watch_not_configured"));
+  }
+
   function renderHealth(): void {
     if (!statusData) {
       healthEl.hidden = true;
@@ -359,53 +373,38 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
       return;
     }
     const s = statusData;
-    const health = s.sync_health || (s.connected ? "connected" : "disconnected");
+    const watchOnly = isWatchOnlyUnconfigured(s);
+    const health = watchOnly ? "connected" : s.sync_health || (s.connected ? "connected" : "disconnected");
     const attention = health === "needs_reconnect" || health === "error";
+
+    // Healthy connected state is summarized in one compact header line (no 5+1 orphan grid).
+    if (!attention) {
+      healthEl.hidden = true;
+      healthEl.innerHTML = "";
+      return;
+    }
+
     const watch = s.watch || {};
-    const polling = s.polling || {};
-    let watchText = "Polling still checks mail on a schedule.";
-    let watchAttention = false;
-    if (watch.status === "active") {
-      watchText = watch.expiration
-        ? `Push updates are on. Renews before ${formatWhen(watch.expiration)}.`
-        : "Push updates are on.";
-    } else if (watch.status === "error") {
-      watchText = `Push updates need attention: ${plainReason(watch.error || s.sync_health_reason || "watch renewal failed")}`;
-      watchAttention = true;
-    } else if (watch.status === "not_configured") {
-      watchText = "Push updates are not set up. Polling still checks mail on a schedule.";
-    } else if (watch.status === "inactive") {
-      watchText = watch.expiration
-        ? `Push updates are not active (last expiry ${formatWhen(watch.expiration)}). Polling still checks mail.`
-        : "Push updates are not active yet. Polling still checks mail.";
-    }
-
-    let healthText = "Connected and working normally.";
-    if (health === "needs_reconnect") {
-      healthText = `Needs reconnect: ${plainReason(s.sync_health_reason || s.last_error || "Gmail access was revoked or expired.")}`;
-    } else if (health === "error") {
+    const intervalMinutes = pollingIntervalMinutes(s);
+    let healthText = `Needs reconnect: ${plainReason(s.sync_health_reason || s.last_error || "Gmail access was revoked or expired.")}`;
+    if (health === "error") {
       healthText = `Problem: ${plainReason(s.sync_health_reason || s.last_error || s.last_error_code)}`;
-    } else if (health === "disconnected") {
-      healthText = s.connected ? "Connected." : "Not connected.";
-    } else if (s.last_sync_status === "resynced" || (s.sync_health_reason && s.sync_health_reason.toLowerCase().includes("resync"))) {
-      healthText = `Connected. History was reset and the last 14 days were rechecked. ${plainReason(s.sync_health_reason || "Gmail history resync")}`;
     }
-
-    const intervalMinutes = Number(polling.interval_minutes || 0) || Math.max(1, Math.round(Number(polling.interval_seconds || 1800) / 60));
-    const pendingCount = Number(s.pending_review_count ?? reviewsData?.items?.length ?? 0);
     const rows: Array<{ label: string; value: string; attention?: boolean }> = [
-      {
-        label: "Connection",
-        value: s.connected ? `Connected as ${s.email || "your Gmail account"}` : health === "needs_reconnect" ? "Needs reconnect" : "Not connected",
-      },
-      { label: "Sync health", value: healthText, attention },
-      { label: "Automatic checks", value: watchText, attention: watchAttention },
-      { label: "Polling fallback", value: `Checks at least every ${intervalMinutes} minutes` },
-      { label: "Last successful check", value: formatWhen(s.last_synced_at) },
-      { label: "Waiting for your review", value: `${pendingCount} ${pendingCount === 1 ? "message" : "messages"}` },
+      { label: "Sync health", value: healthText, attention: true },
     ];
+    if (watch.status === "error") {
+      rows.push({
+        label: "Automatic checks",
+        value: `Push updates need attention: ${plainReason(watch.error || s.sync_health_reason || "watch renewal failed")}`,
+        attention: true,
+      });
+    }
+    rows.push({ label: "Polling fallback", value: `Checks at least every ${intervalMinutes} minutes` });
+    rows.push({ label: "Last successful check", value: formatWhen(s.last_synced_at) });
+
     healthEl.hidden = false;
-    healthEl.className = `kjc-gmail-health${attention ? " kjc-gmail-health--attention" : ""}`;
+    healthEl.className = "kjc-gmail-health kjc-gmail-health--attention";
     healthEl.innerHTML = rows
       .map(
         (row) => `
@@ -566,7 +565,7 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
         const disc = makeButton("Disconnect", "kjc-btn", "disconnect");
         disc.onclick = () => void disconnect(disc);
         actionsEl.append(reconnect, disc);
-      } else if (s.sync_health === "error") {
+      } else if (s.sync_health === "error" && !isWatchOnlyUnconfigured(s)) {
         state = "error";
         message = `Connected as ${email}, but automatic sync needs attention.`;
         if (oauthReady) {
@@ -581,10 +580,10 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
         actionsEl.append(syncBtn, disc);
       } else {
         state = "connected";
-        message = `Connected as ${email}`;
-        if (s.sync_health === "connected") {
-          // Healthy state is also explained in the details strip below.
-        }
+        const intervalMinutes = pollingIntervalMinutes(s);
+        const pendingCount = Number(reviewsData?.items?.length ?? s.pending_review_count ?? 0);
+        const lastCheck = s.last_synced_at ? ` · Last check ${formatWhen(s.last_synced_at)}` : "";
+        message = `Connected as ${email} · Checks every ${intervalMinutes} min · ${pendingCount} to review${lastCheck}`;
         const syncBtn = makeButton("Check for new mail", "kjc-btn kjc-btn-primary", "sync");
         syncBtn.onclick = () => void syncNow(syncBtn);
         const disc = makeButton("Disconnect", "kjc-btn", "disconnect");
@@ -618,9 +617,7 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
           `Gmail connection failed (${callbackNotice.error}). Please try again.`;
         setNotice("error", callbackBarError);
       } else if (callbackNotice.connected) {
-        if (s.connected) {
-          setNotice("success", `Gmail connected as ${s.email || "your Gmail account"}. New job mail will be checked automatically.`);
-        } else {
+        if (!s.connected) {
           callbackBarError = "Gmail connection did not finish. Please try Connect Gmail again.";
           setNotice("error", callbackBarError);
         }
@@ -817,6 +814,7 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
     const importantCount = Number(reviewsData?.important_count ?? 0);
 
     if (loadingReviews) {
+      reviewListEl.hidden = false;
       reviewListEl.innerHTML = `
         <div class="kjc-gmail-reviews-head">
           <span>Waiting for your review</span>
@@ -827,6 +825,7 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
     }
 
     if (loadError) {
+      reviewListEl.hidden = false;
       reviewListEl.innerHTML = `
         <div class="kjc-gmail-reviews-head">
           <span>Waiting for your review</span>
@@ -842,6 +841,13 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
       return;
     }
 
+    if (items.length === 0) {
+      reviewListEl.hidden = true;
+      reviewListEl.innerHTML = "";
+      return;
+    }
+
+    reviewListEl.hidden = false;
     const head = `
       <div class="kjc-gmail-reviews-head">
         <span>Waiting for your review</span>
@@ -850,17 +856,6 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
       </div>
       <p class="kjc-gmail-reviews-intro">Saarathi reads job emails and suggests updates. Nothing changes until you click Confirm.</p>
     `;
-
-    if (items.length === 0) {
-      reviewListEl.innerHTML = `
-        ${head}
-        <div class="kjc-gmail-state kjc-gmail-state--empty">
-          <strong>No messages need review</strong>
-          <p>When a job email arrives, it will wait here for you to confirm or dismiss. Saarathi never changes an application on its own.</p>
-        </div>
-      `;
-      return;
-    }
 
     reviewListEl.innerHTML = `${head}<div class="kjc-gmail-cards">${items.map(reviewCardHtml).join("")}</div>`;
 
