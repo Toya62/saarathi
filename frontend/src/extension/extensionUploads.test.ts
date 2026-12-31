@@ -38,6 +38,7 @@ const APP_DATA = {
 };
 
 interface LoadOptions {
+  storageData?: any;
   profile?: any;
   appData?: any;
   messageHandler?: (msg: any) => any;
@@ -135,7 +136,7 @@ function loadExtension(url: string, bodyHtml: string, options: LoadOptions = {})
       },
     },
     storage: {
-      local: { get: async () => ({}), set: async () => undefined },
+      local: { get: async () => options.storageData || {}, set: async (v: any) => Object.assign(options.storageData || {}, v), remove: async (keys: any) => { for (const k of [].concat(keys)) delete (options.storageData || {})[k]; } },
       session: { get: async () => ({}), set: async () => undefined, remove: async () => undefined },
     },
   };
@@ -144,6 +145,17 @@ function loadExtension(url: string, bodyHtml: string, options: LoadOptions = {})
   w.eval(autofillCoreCode);
   w.eval(formEngineCode);
   w.eval(contentCode);
+  // Simulate a portal confirming uploads in the DOM (filename + uploaded).
+  w.document.addEventListener("change", (ev: any) => {
+    const el = ev.composedPath?.()[0] || ev.target;
+    if (el?.type === "file" && el.files?.length && !el.dataset.testUploadSuccess) {
+      el.dataset.testUploadSuccess = "1";
+      const note = w.document.createElement("span");
+      note.className = "sarathi-test-upload-success";
+      note.textContent = Array.from(el.files).map((f: any) => `${f.name} uploaded`).join(" ");
+      el.parentElement?.appendChild(note);
+    }
+  });
   return { dom, window: w, messages, listeners };
 }
 
@@ -798,5 +810,137 @@ describe("extension uploads — document fields get the right file", () => {
     } finally {
       loaded.dom.window.close();
     }
+  });
+});
+
+describe("portal fixture shapes — confirmed upload only", () => {
+  const fixtures: Array<[string, string, string]> = [
+    ["personio", "https://acme.jobs.personio.de/job/1/apply", `<form data-testid="application-form"><div class="field"><label for="cv">Lebenslauf</label><input id="cv" type="file" accept=".pdf,.docx"></div><div class="field"><label for="cover">Anschreiben</label><input id="cover" type="file" accept=".pdf"></div></form>`],
+    ["greenhouse", "https://boards.greenhouse.io/acme/jobs/123", `<form id="application_form"><div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file"></div><div class="field"><label for="cover">Cover Letter</label><input id="cover" type="file"></div></form>`],
+    ["lever", "https://jobs.lever.co/acme/abc/apply", `<form id="application-form"><div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file"></div><div class="field"><label for="cover">Cover letter</label><input id="cover" type="file"></div></form>`],
+    ["ashby", "https://jobs.ashbyhq.com/acme/abc/application", `<form class="_applicationForm_x"><div class="field"><label for="cv">Resume</label><input id="cv" type="file"></div><div class="field"><label for="cover">Cover Letter</label><input id="cover" type="file"></div></form>`],
+    ["smartrecruiters", "https://jobs.smartrecruiters.com/Acme/123", `<form data-testid="application-form"><div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file"></div><div class="field"><label for="cover">Cover Letter</label><input id="cover" type="file"></div></form>`],
+    ["workable", "https://apply.workable.com/acme/j/ABC/apply/", `<form data-ui="application-form"><div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file"></div><div class="field"><label for="cover">Cover Letter</label><input id="cover" type="file"></div></form>`],
+  ];
+  for (const [portal, url, html] of fixtures) {
+    it(`${portal}: CV and cover land in their own slots and confirm`, async () => {
+      const loaded = loadExtension(url, html);
+      try {
+        const res = await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+        expect(res.attachedCount).toBe(2);
+        expect(fileNamesById(loaded.window, "cv")).toEqual(["acme_cv.pdf"]);
+        expect(fileNamesById(loaded.window, "cover")).toEqual(["acme_cover.pdf"]);
+      } finally { loaded.dom.window.close(); }
+    });
+  }
+  it("unconfirmed upload is amber and not counted as uploaded", async () => {
+    const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file"></div></form>`);
+    try {
+      const doc = loaded.window.document;
+      // Remove the harness success simulation for this case by pre-marking.
+      doc.getElementById("cv").dataset.testUploadSuccess = "1";
+      const res = await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+      expect(res.attachedCount).toBe(0);
+      expect(doc.getElementById("cv").classList.contains("sarathi-needs-review")).toBe(true);
+      expect(doc.body.textContent).toContain("has not confirmed the upload");
+    } finally { loaded.dom.window.close(); }
+  }, 10000);
+  it("oversize file is blocked before attach when portal states a limit", async () => {
+    const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="cv">Resume/CV (maximum file size 0.001 KB)</label><input id="cv" type="file"></div></form>`);
+    try {
+      const res = await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+      expect(res.attachedCount).toBe(0);
+      expect(fileNamesById(loaded.window, "cv")).toEqual([]);
+    } finally { loaded.dom.window.close(); }
+  });
+});
+
+describe("correction learning", () => {
+  it("applies a user-scoped correction when profile value is unchanged, with badge", async () => {
+    const storageData: any = {};
+    const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="notice">First name</label><input id="notice" name="first_name" type="text"></div></form>`, { storageData });
+    try {
+      const Core = loaded.window.SarathiAutofillCore;
+      const key = Core.correctionKey("greenhouse", "First name", "text", "u_test");
+      storageData.sarathi_correction_scope = "u_test";
+      storageData.sarathi_corrections_v2 = { [key]: { value: "Corrected", type: "text", profileValue: "Test", updatedAt: Date.now() } };
+      await trigger(loaded.listeners, { action: "trigger_auto_fill" });
+      const el = loaded.window.document.getElementById("notice");
+      expect(el.value).toBe("Corrected");
+      expect(el.dataset.sarathiFromCorrection).toBe("true");
+      expect(Core.isCorrectionStorable({ type: "checkbox", label: "Ich willige ein" })).toBe(false);
+    } finally { loaded.dom.window.close(); }
+  });
+  it("drops unscoped v1 corrections and never applies them", async () => {
+    const storageData: any = { sarathi_corrections_v1: { corr_x: { value: "Corrected", type: "text", updatedAt: Date.now() } } };
+    const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="notice">First name</label><input id="notice" name="first_name" type="text"></div></form>`, { storageData });
+    try {
+      await trigger(loaded.listeners, { action: "trigger_auto_fill" });
+      expect(loaded.window.document.getElementById("notice").value).toBe("Test");
+    } finally { loaded.dom.window.close(); }
+  });
+  it("updated profile wins over old correction, correction becomes amber suggestion", async () => {
+    const storageData: any = {};
+    const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="notice">First name</label><input id="notice" name="first_name" type="text"></div></form>`, { storageData });
+    try {
+      const Core = loaded.window.SarathiAutofillCore;
+      const key = Core.correctionKey("greenhouse", "First name", "text", "u_test");
+      storageData.sarathi_correction_scope = "u_test";
+      storageData.sarathi_corrections_v2 = { [key]: { value: "Corrected", type: "text", profileValue: "Oldname", updatedAt: Date.now() } };
+      await trigger(loaded.listeners, { action: "trigger_auto_fill" });
+      const el = loaded.window.document.getElementById("notice");
+      expect(el.value).toBe("Test");
+      expect(el.classList.contains("sarathi-needs-review")).toBe(true);
+      expect(el.dataset.sarathiSuggestion).toBe("Corrected");
+    } finally { loaded.dom.window.close(); }
+  });
+});
+describe("rausgegangen shape: Lebenslauf plus Andere", () => {
+  const html = `<form>
+    <div class="field"><label for="cv">Lebenslauf*</label><input id="cv" type="file" accept=".pdf"></div>
+    <div class="field"><label for="other">Andere (optional)</label><input id="other" type="file" multiple accept=".pdf"></div>
+  </form>`;
+  it("tailored CV goes to Lebenslauf, certificates to Andere", async () => {
+    const loaded = loadExtension("https://rausgegangen.example/jobs/tracking", html);
+    try {
+      await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+      expect(fileNamesById(loaded.window, "cv")).toEqual(["acme_cv.pdf"]);
+      const other = fileNamesById(loaded.window, "other");
+      expect(other).toContain("master_urkunde.pdf");
+      expect(other).not.toContain("acme_cv.pdf");
+      expect(other).not.toContain("master_cv.pdf");
+    } finally { loaded.dom.window.close(); }
+  });
+  it("removed master CV never fills Lebenslauf or Andere, slot is need-you", async () => {
+    const appData = { ...APP_DATA, is_tailored: false, cv_path: "/api/documents/download/master_cv.pdf", cv_filename: "master_cv.pdf" };
+    const loaded = loadExtension("https://rausgegangen.example/jobs/tracking", html, { appData });
+    try {
+      await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+      expect(fileNamesById(loaded.window, "cv")).toEqual([]);
+      expect(fileNamesById(loaded.window, "other")).not.toContain("master_cv.pdf");
+      expect(loaded.window.document.getElementById("cv").classList.contains("sarathi-needs-user")).toBe(true);
+      expect(loaded.window.document.body.textContent).toContain("Master CV fallback is off");
+    } finally { loaded.dom.window.close(); }
+  });
+});
+describe("German taxonomy fields", () => {
+  it("fills Geburtsdatum DE format and Anrede männlich from explicit profile", async () => {
+    const profile = { personal_info: { name: "Test User", email: "test.user@example.org", phone: "+49 159 06377419", location: "Teststrasse 1, 12345 Teststadt", birthday: "1997-05-22", salutation: "Herr", nationality: "Nepal", source: "LinkedIn" }, languages: { german: "B1", english: "C1" } };
+    const loaded = loadExtension("https://boards.greenhouse.io/acme/jobs/123", `<form>
+      <div class="field"><label for="dob">Geburtsdatum*</label><input id="dob" type="text" placeholder="TT.MM.JJJJ"></div>
+      <div class="field"><label for="anrede">Anrede*</label><select id="anrede"><option value="">Bitte wählen</option><option>männlich</option><option>weiblich</option><option>divers</option></select></div>
+      <div class="field"><label for="nat">Staatsangehörigkeit</label><input id="nat" type="text"></div>
+      <div class="field"><label for="src">Wie hast du von uns erfahren?</label><input id="src" type="text"></div>
+      <div class="field"><label for="lang">Sprachkenntnisse</label><input id="lang" type="text"></div>
+    </form>`, { profile });
+    try {
+      await trigger(loaded.listeners, { action: "trigger_auto_fill" });
+      const doc = loaded.window.document;
+      expect(doc.getElementById("dob").value).toBe("22.05.1997");
+      expect(doc.getElementById("anrede").value).toBe("männlich");
+      expect(doc.getElementById("nat").value).toBe("Nepal");
+      expect(doc.getElementById("src").value).toBe("LinkedIn");
+      expect(doc.getElementById("lang").value).toContain("Deutsch B1");
+    } finally { loaded.dom.window.close(); }
   });
 });

@@ -17,8 +17,6 @@ _DOC_ALIASES = {
     "certifications": "other_certificates",
 }
 _DOC_KEYS = (
-    "master_cv",
-    "cv",
     "master_urkunde",
     "degree_certificate",
     "job_references",
@@ -63,6 +61,4 @@ def get_extra_documents(user_id: int = 1, docs_dir: str = os.path.join("data", "
                 if alias:
                     res.setdefault(alias, url)
 
-    if "master_cv" in res and "cv" not in res:
-        res["cv"] = res["master_cv"]
     return res

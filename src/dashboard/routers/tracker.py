@@ -629,17 +629,8 @@ def lookup_application(
                     "alternatives": alt_rows,
                 }
 
-        # Untracked URL / Not in CRM: provide clean single Master CV fallback (no unrelated company documents)
-        master_cv_rel = MASTER_CV_REL
-        has_master = os.path.isfile(master_cv_rel) and os.path.getsize(master_cv_rel) > 0
-        master_cv_fn = "master_cv.pdf" if has_master else ""
-        master_cv_url = "/api/documents/download/master_cv.pdf" if has_master else ""
-
-        suggested_slug = ""
-        if target_co:
-            clean_co = re.sub(r'[^a-zA-Z0-9]+', '-', target_co).strip('-').lower()
-            suggested_slug = f"{clean_co}_cv.pdf"
-
+        # Untracked URL / Not in CRM: no master CV fallback. A removed master
+        # CV must never reappear; extension shows need-you for tailored CV.
         return {
             "found": False,
             "is_tailored": False,
@@ -647,10 +638,9 @@ def lookup_application(
             "position": "",
             "job_url": target_url,
             "status": "Not Prepared",
-            "cv_path": master_cv_url,
-            "cv_rel_path": master_cv_rel if has_master else "",
-            "cv_filename": master_cv_fn,
-            "suggested_cv_filename": suggested_slug,
+            "cv_path": "",
+            "cv_rel_path": "",
+            "cv_filename": "",
             "cover_path": "",
             "cover_rel_path": "",
             "cover_filename": "",

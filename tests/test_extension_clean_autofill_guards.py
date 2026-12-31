@@ -32,6 +32,10 @@ def test_red_tier_detection_german_consent_phrases():
         "Ich akzeptiere die AGB",
         "Hiermit bestätige ich die Richtigkeit meiner Angaben",
         "Einwilligung zur Speicherung meiner Daten",
+        "Ich willige in die Verarbeitung meiner Daten ein",
+        "Aufnahme in den Talentpool",
+        "Newsletter abonnieren (Opt-in)",
+        "Ich bin mit der Aufbewahrung meiner Daten einverstanden",
     ]
     for phrase in phrases:
         assert _is_red_tier_field({"type": "checkbox", "label": phrase}, phrase) is True, phrase

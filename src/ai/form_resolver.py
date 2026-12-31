@@ -704,6 +704,7 @@ Analyze each form field descriptor and determine what action and grounded value 
   * For "How did you hear about us?" / Source: action "skip" unless the profile states a source. Do NOT assume a job board.
   * For Highest Education, Years of Experience, Work Authorization, Visa Sponsorship: use only verified profile facts. If missing, action "skip".
 - Screening questions (Availability, Notice period, Salary, Willingness to travel, Relocation, Non-compete, Relatives at the company, Former employee, Criminal record): fill only from the verified facts above. If the fact is missing, action "skip". NEVER guess answers such as "No".
+- Answer language follows the question language per field: German question (Warum möchtest du..., Wie hast du erfahren) gets a German answer, English question gets an English answer. Never answer a German question in English. Select/radio values must match the exact option text in its own language (Herr/Frau/divers, männlich/weiblich, Ja/Nein).
 - If a field is open-ended ("Why this role?"): provide a concise 2-3 sentence professional answer grounded in the verified profile and tailored to {safe_company or "the company"} and {safe_position or "the role"}.
 - Skipping unknown or optional internal fields is correct. Accuracy matters more than coverage.
 

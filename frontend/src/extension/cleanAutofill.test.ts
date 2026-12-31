@@ -138,6 +138,17 @@ function loadExtension(url: string, bodyHtml: string, options: LoadOptions = {})
   w.eval(autofillCoreCode);
   w.eval(formEngineCode);
   w.eval(contentCode);
+  // Simulate a portal confirming uploads in the DOM (filename + uploaded).
+  w.document.addEventListener("change", (ev: any) => {
+    const el = ev.composedPath?.()[0] || ev.target;
+    if (el?.type === "file" && el.files?.length && !el.dataset.testUploadSuccess) {
+      el.dataset.testUploadSuccess = "1";
+      const note = w.document.createElement("span");
+      note.className = "sarathi-test-upload-success";
+      note.textContent = Array.from(el.files).map((f: any) => `${f.name} uploaded`).join(" ");
+      el.parentElement?.appendChild(note);
+    }
+  });
   return { dom, window: w, messages, listeners };
 }
 
@@ -606,14 +617,14 @@ describe("clean autofill — phone country, low-confidence documents and DOCX up
 describe("clean autofill — extension packaging and frame registration", () => {
   it("loads autofill_core before form_engine/content, supports frames, and registers the frame", async () => {
     const scripts = manifest.content_scripts?.[0]?.js || [];
-    expect(manifest.version).toBe("1.5.0");
+    expect(manifest.version).toBe("1.5.1");
     expect(manifest.content_scripts?.[0]?.all_frames).toBe(true);
     expect(manifest.content_scripts?.[0]?.match_origin_as_fallback).toBe(true);
     expect(scripts.indexOf("autofill_core.js")).toBeGreaterThanOrEqual(0);
     expect(scripts.indexOf("autofill_core.js")).toBeLessThan(scripts.indexOf("form_engine.js"));
     expect(scripts.indexOf("form_engine.js")).toBeLessThan(scripts.indexOf("content.js"));
     expect(popupHtml).toContain('<script src="autofill_core.js"></script>');
-    expect(popupHtml).toContain("Saarathi v1.5.0");
+    expect(popupHtml).toContain("Saarathi v1.5.1");
     expect(popupHtml).not.toContain('value="fill"');
 
     const html = `

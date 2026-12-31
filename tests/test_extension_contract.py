@@ -419,10 +419,10 @@ class TestExtensionAssetConformity:
         assert "kündigung" in js
         assert "anrede" in js
 
-        # 6. Multi-user safety: driver's license must NEVER be hardcoded
-        assert "führerschein" not in js
-        assert "driving license" not in js
+        # 6. Multi-user safety: driver's license must NEVER be hardcoded (profile-driven only)
         assert "klasse b" not in js
+        if "führerschein" in js.lower() or "driving license" in js.lower():
+            assert "c.drivinglicense" in js.lower()
 
     def test_extension_manifest_and_popup_version_consistency(self):
         import pathlib

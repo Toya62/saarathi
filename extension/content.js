@@ -174,6 +174,83 @@
     });
   }
 
+
+  // Local correction learning: user-scoped, portal + label hash key, value
+  // stays in chrome.storage.local. No scope (signed out / unknown user) means
+  // no read and no write. Old unscoped v1 data is dropped, never migrated.
+  // Never telemetry, never consent/EEO/password/file.
+  let correctionCache = null;
+  let correctionScope = "";
+  async function loadCorrections() {
+    if (correctionCache) return correctionCache;
+    try {
+      const res = await chrome.storage.local.get(["sarathi_corrections_v2", "sarathi_correction_scope", "sarathi_corrections_v1"]);
+      correctionScope = String(res?.sarathi_correction_scope || "");
+      correctionCache = correctionScope ? (res?.sarathi_corrections_v2 || {}) : {};
+      if (res?.sarathi_corrections_v1) await chrome.storage.local.remove(["sarathi_corrections_v1"]);
+    } catch { correctionCache = {}; correctionScope = ""; }
+    return correctionCache;
+  }
+  function correctionEntryFor(el) {
+    if (!Core?.correctionKey || !correctionCache || !correctionScope) return null;
+    const keyInfo = extractFieldKey(el);
+    const field = { type: (el.getAttribute?.("type") || el.tagName || "").toLowerCase(), label: keyInfo.label, combined: keyInfo.combined };
+    if (Core.isCorrectionStorable && !Core.isCorrectionStorable(field)) return null;
+    return correctionCache[Core.correctionKey(detectPortal(), keyInfo.label || keyInfo.combined, field.type, correctionScope)] || null;
+  }
+  // A correction only fills when the profile has no value, or the profile
+  // value is unchanged since the correction was made. If the profile moved
+  // on, profile wins and the correction becomes an amber suggestion.
+  function applyCorrection(el, profileValue) {
+    if (el.dataset?.sarathiFromCorrection) return { value: profileValue, fromCorrection: true };
+    const entry = correctionEntryFor(el);
+    if (!entry?.value) return { value: profileValue, fromCorrection: false };
+    const corrected = String(entry.value);
+    const profile = String(profileValue ?? "").trim();
+    if (!profile || (entry.profileValue !== undefined && String(entry.profileValue).trim() === profile)) {
+      el.dataset.sarathiFromCorrection = "true";
+      el.title = "Filled from your local correction. Check it before you submit.";
+      return { value: corrected, fromCorrection: true };
+    }
+    if (corrected !== profile) {
+      markNeedsReview(el, "Your profile value was used. A different local correction exists.", corrected);
+    }
+    return { value: profileValue, fromCorrection: false };
+  }
+  async function rememberCorrection(el) {
+    if (!Core?.correctionKey || !el?.dataset?.sarathiFilled) return;
+    await loadCorrections();
+    if (!correctionScope) return;
+    const keyInfo = extractFieldKey(el);
+    const type = (el.getAttribute?.("type") || el.tagName || "").toLowerCase();
+    const field = { type, label: keyInfo.label, combined: keyInfo.combined };
+    if (Core.isCorrectionStorable && !Core.isCorrectionStorable(field)) return;
+    const value = String(el.value || "").trim().slice(0, 500);
+    if (!value) return;
+    const profileValue = String(el.dataset.sarathiProfileValue || "").slice(0, 500);
+    correctionCache[Core.correctionKey(detectPortal(), keyInfo.label || keyInfo.combined, type, correctionScope)] = { value, type, profileValue, updatedAt: Date.now() };
+    const entries = Object.entries(correctionCache).sort((a,b)=>(b[1].updatedAt||0)-(a[1].updatedAt||0)).slice(0,200);
+    correctionCache = Object.fromEntries(entries);
+    try { await chrome.storage.local.set({ sarathi_corrections_v2: correctionCache }); } catch { }
+  }
+  document.addEventListener("change", (ev) => { if (ev.isTrusted === true) rememberCorrection(ev.target); }, true);
+
+  function readBackValue(el) {
+    if (!el) return "";
+    if (el.tagName === "SELECT") {
+      const opt = el.options?.[el.selectedIndex];
+      return String(opt?.textContent || el.value || "").trim();
+    }
+    if (el.isContentEditable) return String(el.textContent || "").trim();
+    if (el.value !== undefined) return String(el.value || "").trim();
+    return String(el.textContent || "").trim();
+  }
+  function readBackMatches(el, expected) {
+    if (!Core?.valuesMatch) return Boolean(readBackValue(el));
+    const type = (el.getAttribute?.("type") || el.tagName || "").toLowerCase();
+    return Core.valuesMatch(expected, readBackValue(el), type);
+  }
+
   function findFieldElement(fieldId) {
     const raw = String(fieldId || "");
     if (!raw) return null;
@@ -280,7 +357,7 @@
 
     const summary = document.createElement("div");
     summary.className = "sarathi-review-summary";
-    summary.textContent = `${filledEls.length} filled · ${aiEls.length} by AI · ${needsReview.length} to check · ${needsUser.length} need you`;
+    summary.textContent = `${filledEls.length + aiEls.length} filled (${filledEls.length} standard · ${aiEls.length} by AI) · ${needsReview.length} to check · ${needsUser.length} need you`;
     panel.appendChild(summary);
 
     if (needsReview.length > 0 || needsUser.length > 0) {
@@ -675,18 +752,29 @@
 
   async function setFieldValue(el, value, aliases) {
     if (!el) return false;
+    await loadCorrections();
+    const applied = applyCorrection(el, value);
+    if (applied.fromCorrection) { value = applied.value; aliases = [applied.value]; }
     const tag = el.tagName;
     const role = el.getAttribute("role") || "";
     const isCustom = tag === "BUTTON" || role === "combobox" || role === "listbox" ||
       el.classList.contains("select") || Boolean(el.closest(".select__container, [class*='select-container'], .sapMSlt"));
+    const expected = aliases || value;
+    let ok = false;
     if (isCustom) {
-      const ok = await handleCustomDropdown(el, aliases || value);
-      if (ok) return true;
-      if (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA") return setNativeValue(el, value);
-      return false;
+      ok = await handleCustomDropdown(el, aliases || value);
+      if (!ok && (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA")) ok = setNativeValue(el, value);
+    } else if (tag === "SELECT") ok = setNativeValue(el, aliases || value);
+    else if (tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable) ok = setNativeValue(el, value);
+    if (!ok) return false;
+    if (readBackMatches(el, expected)) return true;
+    // Portal reformatted or rejected the value. Custom widgets get one
+    // alternate retry; plain inputs already had the native setter, so a
+    // repeat would be dead code.
+    if (isCustom && (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA")) {
+      if (setNativeValue(el, value) && readBackMatches(el, expected)) return true;
     }
-    if (tag === "SELECT") return setNativeValue(el, aliases || value);
-    if (tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable) return setNativeValue(el, value);
+    markNeedsReview(el, "The portal changed this value after filling. Check it before you submit.", readBackValue(el) || String(Array.isArray(expected) ? expected[0] : expected || ""));
     return false;
   }
 
@@ -824,6 +912,10 @@
     if (isEmpty) return false;
     if (!["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName) && !element.isContentEditable) return false;
     try {
+      if (typeof value === "string") {
+        element.dataset.sarathiProfileValue = value.slice(0, 500);
+        value = applyCorrection(element, value).value;
+      }
       // ── Semantic Type Safety & Browser Autofill Guards ──
       if (typeof value === "string") {
         const keyInfo = extractFieldKey(element);
@@ -936,6 +1028,10 @@
         element.dispatchEvent(new Event("blur", { bubbles: true }));
       }
 
+      if (!readBackMatches(element, value)) {
+        markNeedsReview(element, "The portal changed this value after filling. Check it before you submit.", readBackValue(element));
+        return false;
+      }
       markUndoApplied(element);
       element.classList.add("sarathi-auto-filled");
       element.dataset.sarathiFilled = "true";
@@ -1352,8 +1448,8 @@
 
       // Fire only the standard input/change events. A synthetic drop event on the
       // parent zone made forms with both change and drop handlers upload twice.
-      fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-      fileInput.dispatchEvent(new Event("input", { bubbles: true }));
+      fileInput.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+      fileInput.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
 
       // Verify the live input received exactly the expected filenames.
       if (!fileInput.files || fileInput.files.length !== uniqueFiles.length) return false;
@@ -1366,6 +1462,64 @@
       return false;
     }
   }
+
+
+  function uploadContextText(fileInput) {
+    const parts = [];
+    let cur = fileInput?.parentElement; let depth = 0;
+    while (cur && cur !== document.body && depth < 5) {
+      const text = String(cur.textContent || "").replace(/\s+/g, " ").trim();
+      if (text && text.length < 2500) parts.push(text);
+      if (cur.querySelectorAll?.("input[type='file']").length > 1 && depth > 1) break;
+      cur = cur.parentElement || cur.getRootNode?.()?.host || null; depth++;
+    }
+    return parts.join(" ");
+  }
+  function uploadSizeGuard(fileInput, files) {
+    if (!Core?.parseUploadSizeLimit) return true;
+    const limit = Core.parseUploadSizeLimit(uploadContextText(fileInput));
+    if (!limit) return true;
+    const tooBig = (files || []).find((f) => Number(f?.size || 0) > limit);
+    if (!tooBig) return true;
+    markNeedsReview(fileInput, `This file is larger than the portal limit (${Math.round(limit/1024/1024*10)/10} MB). Upload a smaller file yourself.`, tooBig.name);
+    return false;
+  }
+  async function verifyUploadCompletion(fileInput, files, timeoutMs = 3000) {
+    const names = (files || []).map((f) => f?.name).filter(Boolean);
+    const started = Date.now();
+    let lastSignal = "pending";
+    while (Date.now() - started <= timeoutMs) {
+      const signal = Core?.classifyUploadSignal ? Core.classifyUploadSignal(uploadContextText(fileInput), names) : "pending";
+      lastSignal = signal;
+      if (signal === "success") return { confirmed: true, signal };
+      if (signal === "error") return { confirmed: false, signal };
+      if (Date.now() - started >= timeoutMs) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return { confirmed: false, signal: lastSignal };
+  }
+  async function attachAndVerify(fileInput, files, docKinds) {
+    const list = Array.isArray(files) ? files : [files];
+    const classified = classifyFileField(fileInput);
+    const slot = classified.intent && classified.intent !== "ignore" ? classified.intent : "unknown";
+    const kinds = Array.isArray(docKinds) ? docKinds : [docKinds];
+    const bundleInMultiSlot = fileInput.multiple === true && kinds.includes(slot);
+    if (!bundleInMultiSlot && Core?.documentSlotAllows && kinds.some((k) => k && !Core.documentSlotAllows(slot, k))) {
+      markNeedsReview(fileInput, "This upload slot asks for a different document. Check the file before you submit.", namesJoin(list));
+      return { confirmed: false, signal: "wrong_slot" };
+    }
+    if (!uploadSizeGuard(fileInput, list)) return { confirmed: false, signal: "too_large" };
+    if (!attachFileToInput(fileInput, list)) return { confirmed: false, signal: "attach_failed" };
+    const verdict = await verifyUploadCompletion(fileInput, list);
+    if (!verdict.confirmed) {
+      fileInput.dataset.sarathiUploadPending = namesJoin(list);
+      markNeedsReview(fileInput, verdict.signal === "error"
+        ? "The portal reported an upload error. Check this file before you submit."
+        : "File selected, but the portal has not confirmed the upload yet. Check it before you submit.", namesJoin(list));
+    }
+    return verdict;
+  }
+  function namesJoin(files) { return (files || []).map((f) => f?.name).filter(Boolean).join(", "); }
 
   // Detect current ATS portal or job aggregator. Uses shared rules in form_engine.js.
   function detectPortal() {
@@ -2252,20 +2406,24 @@ function mountFloatingWidget() {
       pill.classList.add("minimized");
     }
 
+    const saarathiIconUrl = (() => { try { return chrome.runtime.getURL("icons/icon48.png"); } catch { return ""; } })();
+    const saarathiIcon = saarathiIconUrl ? `<img class="sarathi-logo-icon" src="${saarathiIconUrl}" alt="" aria-hidden="true">` : "";
+    pill.setAttribute("role", "toolbar");
+    pill.setAttribute("aria-label", "Saarathi autofill");
     pill.innerHTML = `
-      <div class="sarathi-drag-handle" title="Drag to reposition">⋮⋮</div>
+      <div class="sarathi-drag-handle" title="Drag to reposition" aria-hidden="true">⋮⋮</div>
       <div class="sarathi-pill-content">
-        <span class="sarathi-pulse-indicator" title="Active on application form"></span>
-        <button type="button" class="sarathi-pill-btn sarathi-pill-unified" id="sarathi-quick-fill" title="1-Click Auto-Fill Application with AI">
-          <span class="bolt"></span>
+        ${saarathiIcon}
+        <button type="button" class="sarathi-pill-btn sarathi-pill-unified" id="sarathi-quick-fill" title="Saarathi auto-fill application" aria-label="Saarathi auto-fill application">
+          <span class="bolt" aria-hidden="true"></span>
         </button>
-        <button type="button" class="sarathi-pill-btn sarathi-pill-remember" id="sarathi-remember-btn" title="Snapshot and save filled answers to learned memory">
-          <span class="bolt"></span>
+        <button type="button" class="sarathi-pill-btn sarathi-pill-remember" id="sarathi-remember-btn" title="Snapshot and save filled answers to learned memory" aria-label="Save filled answers to Saarathi memory">
+          <span class="bolt" aria-hidden="true"></span>
         </button>
-        <button type="button" class="sarathi-pill-action sarathi-pill-minimize" id="sarathi-minimize-pill" title="Collapse to edge orb">—</button>
-        <button type="button" class="sarathi-pill-action sarathi-pill-close" id="sarathi-close-pill" title="Dismiss">✕</button>
+        <button type="button" class="sarathi-pill-action sarathi-pill-minimize" id="sarathi-minimize-pill" title="Collapse Saarathi autofill" aria-label="Collapse Saarathi autofill">—</button>
+        <button type="button" class="sarathi-pill-action sarathi-pill-close" id="sarathi-close-pill" title="Dismiss Saarathi autofill" aria-label="Dismiss Saarathi autofill">✕</button>
       </div>
-      <div class="sarathi-minimized-icon" title="Click to expand Auto-Fill"></div>
+      <button type="button" class="sarathi-minimized-icon" title="Expand Saarathi autofill" aria-label="Expand Saarathi autofill">${saarathiIcon}</button>
     `;
 
     document.body.appendChild(pill);
@@ -2442,7 +2600,7 @@ function mountFloatingWidget() {
           question,
           company,
           position,
-          language: /[\u00E4\u00F6\u00FC\u00DF]/i.test(question) || /warum|erfahrung|kenntnisse/i.test(question) ? "de" : "en",
+          language: (Core?.detectFieldLanguage ? Core.detectFieldLanguage(question) : "") || "en",
         });
 
         if (resp && resp.success && resp.answer) {
@@ -3103,8 +3261,13 @@ function mountFloatingWidget() {
   function getDocumentSources(appData) {
     const extraDocs = appData?.extra_documents || {};
     const first = (...values) => values.find((v) => typeof v === "string" && v.trim()) || "";
+    const rawCv = first(appData?.cv_path);
+    const isMasterCv = /(^|\/)master_cv\.pdf($|[?#])/i.test(rawCv) || /^master_cv\.pdf$/i.test(first(appData?.cv_filename));
     return {
-      cv: first(appData?.cv_path),
+      // Removed master CV is never a fallback. Only a tailored CRM CV fills
+      // the Lebenslauf slot; missing tailored CV becomes need-you.
+      cv: isMasterCv ? "" : rawCv,
+      cvRejectedMaster: isMasterCv,
       cvFilename: first(appData?.cv_filename),
       cover: first(appData?.cover_path, appData?.cover_letter_path, appData?.cl_path),
       coverFilename: first(appData?.cover_filename),
@@ -3263,14 +3426,15 @@ function mountFloatingWidget() {
     }
     const file = await getPreparedFileObj(spec.path, spec.filename, preparedFiles);
     if (!file) return { success: false, reason: "download_failed" };
-    if (attachFileToInput(fileInput, file)) {
+    const verdict = await attachAndVerify(fileInput, file, spec.intent);
+    if (verdict.confirmed) {
       markDocumentAttached(spec, attachedDocKeys);
       rememberUploadedDocument(appData, spec);
       fileInput.dataset.sarathiAttached = spec.key || spec.intent;
       fileInput.dataset.sarathiAttachedFiles = spec.filename || basenameFromPath(spec.path) || "";
-      return { success: true, key: spec.key || spec.intent, file, count: 1 };
+      return { success: true, key: spec.key || spec.intent, file, count: 1, uploadConfirmed: true };
     }
-    return { success: false, reason: "attach_failed" };
+    return { success: false, reason: verdict.signal === "error" ? "upload_error" : "upload_unconfirmed", pending: true, file };
   }
 
   async function attachDocumentBundle(fileInput, specs, attachedDocKeys, preparedFiles, appData = null) {
@@ -3294,7 +3458,8 @@ function mountFloatingWidget() {
       }
     }
     if (usable.length === 0) return { success: false, reason: "no_document" };
-    if (!attachFileToInput(fileInput, usable.map((u) => u.file))) return { success: false, reason: "attach_failed" };
+    const verdict = await attachAndVerify(fileInput, usable.map((u) => u.file), usable.map((u) => u.spec.intent));
+    if (!verdict.confirmed) return { success: false, reason: verdict.signal === "error" ? "upload_error" : "upload_unconfirmed", pending: true, files: usable.map((u) => u.file) };
     usable.forEach((u) => {
       markDocumentAttached(u.spec, attachedDocKeys);
       rememberUploadedDocument(appData, u.spec);
@@ -3359,7 +3524,10 @@ function mountFloatingWidget() {
       if (!specificOrder.includes(item.intent)) { genericItems.push(item); continue; }
       if (item.el.dataset?.sarathiAttached || (item.el.files && item.el.files.length > 0)) continue;
       const spec = getDocumentSpec(item.intent, sources);
-      if (!spec) continue;
+      if (!spec) {
+        if (item.intent === "cv") markNeedsUser(item.el, "Tailored CV for this job is missing. Master CV fallback is off, upload the tailored CV yourself.");
+        continue;
+      }
       const prior = documentAlreadyAttached(item.el, spec, attachedDocKeys, appData);
       if (prior.attached) continue;
 
@@ -3376,7 +3544,10 @@ function mountFloatingWidget() {
     }
 
     // Pass 2: generic ("Other/Additional documents" or unlabeled) fields take the remaining documents.
-    const leftoverOrder = ["cv", "cover", "degree", "references", "transcripts", "certificates"];
+    // A dedicated Lebenslauf/Anschreiben field owns its document. Never dump
+    // the CV into Andere just because the dedicated slot failed or is pending.
+    const dedicatedIntents = new Set(classified.map((c) => c.intent).filter((i) => i === "cv" || i === "cover"));
+    const leftoverOrder = ["cv", "cover", "degree", "references", "transcripts", "certificates"].filter((i) => !dedicatedIntents.has(i));
     const getLeftovers = () => {
       const seen = new Set();
       const leftovers = [];
@@ -3603,6 +3774,7 @@ function mountFloatingWidget() {
     }
 
     beginFillRun();
+    await loadCorrections();
     const pageIdentity = getPageIdentity(true);
 
     const nameParts = rawName.split(/\s+/);
@@ -3670,6 +3842,10 @@ function mountFloatingWidget() {
       germanLevel: candGermanLevel,
       englishLevel: candEnglishLevel,
       noticePeriod: candNoticePeriod,
+      nationality: profile.nationality || profile.staatsangehoerigkeit || profile.citizenship || "",
+      maritalStatus: profile.marital_status || profile.familienstand || "",
+      drivingLicense: profile.driving_license || profile.driver_license || profile.fuehrerschein || fullProfileData?.screening?.driving_license || "",
+      source: profile.source || fullProfileData?.screening?.default_source || "",
       travelReadiness: candTravel,
     };
 
@@ -3859,7 +4035,12 @@ function mountFloatingWidget() {
 
         if (/\b(salutation|anrede)\b/i.test(combined) || (/\b(title|titel)\b/i.test(combined) && !combined.includes("job") && !combined.includes("position") && !combined.includes("posting"))) {
           if (c.salutation) {
-            const salutationAliases = [c.salutation, c.salutation.toLowerCase() === "herr" ? "Mr." : (c.salutation.toLowerCase() === "frau" ? "Ms." : c.salutation)];
+            const salutationAliases = [c.salutation, "herr", "mr", "mr.", "männlich", "maennlich", "male", "frau", "ms", "ms.", "mrs", "weiblich", "female", "divers", "diverse"].filter((a) => {
+              const sal = c.salutation.toLowerCase();
+              if (sal === "herr" || sal === "männlich" || sal === "male") return ["herr","mr","mr.","männlich","maennlich","male"].includes(a);
+              if (sal === "frau" || sal === "weiblich" || sal === "female") return ["frau","ms","ms.","mrs","weiblich","female"].includes(a);
+              return a === sal;
+            });
             if (await setFieldValue(inp, c.salutation, salutationAliases)) { markStandard(); continue; }
           }
         }
@@ -3889,6 +4070,34 @@ function mountFloatingWidget() {
         }
 
         // Currency and salary period are not in the profile. Leave them for the user or AI.
+
+        // German/English taxonomy, explicit profile facts only, never inferred.
+        if (/\b(staatsangehörigkeit|staatsangehoerigkeit|nationality|citizenship)\b/i.test(combined)) {
+          if (c.nationality && await setFieldValue(inp, c.nationality)) { markStandard(); continue; }
+        }
+        if (/\b(familienstand|marital\s*status)\b/i.test(combined)) {
+          if (c.maritalStatus && await setFieldValue(inp, c.maritalStatus, [c.maritalStatus, "ledig", "single", "verheiratet", "married"].filter((a) => a.toLowerCase() === String(c.maritalStatus).toLowerCase() || (String(c.maritalStatus).toLowerCase() === "single" && a === "ledig") || (String(c.maritalStatus).toLowerCase() === "ledig" && a === "single") || (String(c.maritalStatus).toLowerCase() === "married" && a === "verheiratet") || (String(c.maritalStatus).toLowerCase() === "verheiratet" && a === "married")))) { markStandard(); continue; }
+        }
+        if (/\b(führerschein|fuehrerschein|driving\s*licen[cs]e|driver'?s\s*licen[cs]e)\b/i.test(combined)) {
+          if (c.drivingLicense && await setFieldValue(inp, String(c.drivingLicense))) { markStandard(); continue; }
+        }
+        if (/\b(gehaltsvorstellung|salary\s*expectation|expected\s*salary)\b/i.test(combined)) {
+          if (c.salary && await setFieldValue(inp, String(c.salary))) { markStandard(); continue; }
+        }
+        if (/\b(verfügbar\s*ab|verfuegbar\s*ab|available\s*from|earliest\s*start|startdatum)\b/i.test(combined)) {
+          const avail = c.availabilityDate || c.availability;
+          if (avail && await setFieldValue(inp, String(avail))) { markStandard(); continue; }
+        }
+        if (/wie hast du.*erfahren|wie haben sie.*erfahren|how did you hear|source of application|bewerbungsquelle/i.test(combined)) {
+          if (c.source && await setFieldValue(inp, c.source)) { markStandard(); continue; }
+        }
+        if (/\b(sprachkenntnisse|language\s*skills)\b/i.test(combined)) {
+          const parts = [c.germanLevel ? `Deutsch ${c.germanLevel}` : "", c.englishLevel ? `Englisch ${c.englishLevel}` : ""].filter(Boolean);
+          const langText = (Core?.detectFieldLanguage && Core.detectFieldLanguage(combined) === "en")
+            ? [c.germanLevel ? `German ${c.germanLevel}` : "", c.englishLevel ? `English ${c.englishLevel}` : ""].filter(Boolean).join(", ")
+            : parts.join(", ");
+          if (langText && await setFieldValue(inp, langText)) { markStandard(); continue; }
+        }
 
         // M. Cover Letter Textarea (paste tailored cover letter if present)
         if (inp.tagName === "TEXTAREA" && /\b(cover|anschreiben|motivation|why|comments|additional|notes)\b/i.test(combined) && appData && appData.cover_text) {
@@ -4450,6 +4659,7 @@ function mountFloatingWidget() {
 
     if (!presetFields) {
       beginFillRun();
+      await loadCorrections();
       showToast(`⏳ AI inspecting and resolving ${fields.length} form fields...`, "info");
     }
 
@@ -4694,7 +4904,7 @@ function mountFloatingWidget() {
       };
     }
     if (!presetFields) {
-      showToast(`AI Auto-Fill Complete: ${filledCount} fields populated, ${attachedCount} documents attached!`, "success");
+      showToast(`AI Auto-Fill Complete: ${filledCount} fields populated, ${attachedCount} documents confirmed uploaded!`, "success");
     }
     return {
       success: true,

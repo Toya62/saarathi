@@ -63,14 +63,30 @@ function isJwtExpired(token) {
   }
 }
 
+function correctionScopeFor(user) {
+  const id = String(user?.id || user?.user_id || user?.email || "").trim().toLowerCase();
+  if (!id) return "";
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return `u_${h.toString(16).padStart(8, "0")}`;
+}
+
 async function storeAuthToken(token, user) {
   if (!token || isJwtExpired(token)) return false;
   await chrome.storage.session.set({ authToken: token, currentUser: user || null });
+  const scope = correctionScopeFor(user);
+  const prev = await chrome.storage.local.get(["sarathi_correction_scope"]);
+  if (prev?.sarathi_correction_scope !== scope) {
+    await chrome.storage.local.remove(["sarathi_corrections_v1", "sarathi_corrections_v2"]);
+    if (scope) await chrome.storage.local.set({ sarathi_correction_scope: scope });
+    else await chrome.storage.local.remove(["sarathi_correction_scope"]);
+  }
   return true;
 }
 
 async function clearAuthToken() {
   await chrome.storage.session.remove(["authToken", "currentUser"]);
+  await chrome.storage.local.remove(["sarathi_corrections_v1", "sarathi_corrections_v2", "sarathi_correction_scope"]);
 }
 
 async function getDashboardUrl() {
@@ -357,7 +373,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (resp.ok) {
             const data = await resp.json();
             if (data.user) {
-              await chrome.storage.session.set({ currentUser: data.user });
+              const sess = await chrome.storage.session.get(["authToken"]);
+              if (sess?.authToken) await storeAuthToken(sess.authToken, data.user);
+              else await chrome.storage.session.set({ currentUser: data.user });
             }
             return { success: true, data };
           }

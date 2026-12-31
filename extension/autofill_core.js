@@ -590,6 +590,92 @@
     return Number.isFinite(n) ? n >= DOC_MATCH_CONFIRM_BELOW : true;
   }
 
+
+  // ── Upload verification, read-back, corrections ─────────────────────
+
+  function parseUploadSizeLimit(text) {
+    const t = String(text || "").replace(/,/g, ".");
+    const m = t.match(/(?:max(?:imum)?|up to|bis zu|höchstens|maximal|limit|größe|size)[^0-9]{0,24}(\d+(?:\.\d+)?)\s*(kb|mb|gb|bytes?)\b/i)
+      || t.match(/(\d+(?:\.\d+)?)\s*(kb|mb|gb)\b[^.]{0,24}(?:max|limit|maximum|höchstens|maximal)/i);
+    if (!m) return 0;
+    const n = Number(m[1]); const unit = m[2].toLowerCase();
+    const mult = unit.startsWith("g") ? 1024**3 : unit.startsWith("m") ? 1024**2 : unit.startsWith("k") ? 1024 : 1;
+    return Math.floor(n * mult);
+  }
+
+  function classifyDocumentSlot(text) {
+    const t = normalizeKey(text);
+    if (/(cover letter|anschreiben|motivationsschreiben)/.test(t)) return "cover";
+    if (/(certificate|certification|zeugnis|zertifikat|urkunde|degree|abschluss|transcript|notenspiegel|reference|arbeitszeugnis)/.test(t)) return "certificates";
+    if (/(resume|curriculum vitae|\bcv\b|lebenslauf)/.test(t)) return "cv";
+    if (/(other|additional|weitere|sonstige|attachment|anlage|document|unterlage|upload)/.test(t)) return "other";
+    return "unknown";
+  }
+
+  function documentSlotAllows(slot, docKind) {
+    const s = String(slot || "unknown"); const d = String(docKind || "");
+    if (!d) return false;
+    if (s === "other" || s === "unknown") return true;
+    if (s === "certificates") return ["certificates","degree","transcripts","references"].includes(d);
+    return s === d;
+  }
+
+  function classifyUploadSignal(text, filenames) {
+    const t = String(text || "").toLowerCase();
+    const names = (filenames || []).map((n) => String(n || "").toLowerCase()).filter(Boolean);
+    const hasName = names.length > 0 && names.every((n) => t.includes(n));
+    if (/(upload failed|failed to upload|error uploading|invalid file|file too large|datei zu groß|fehler beim hochladen|hochladen fehlgeschlagen|nicht unterstützt|unsupported file)/i.test(t)) return "error";
+    if (/(uploading|please wait|wird hochgeladen|hochladen läuft|processing file|verarbeitung läuft)/i.test(t) || /\b\d{1,3}\s*%/.test(t) && !/(100\s*%|complete|completed|erfolgreich)/i.test(t)) return "progress";
+    if (hasName && /(uploaded|upload complete|successfully|erfolgreich|hochgeladen|remove|delete|replace|entfernen|löschen|ersetzen|change file|datei ändern)/i.test(t)) return "success";
+    if (hasName) return "named";
+    return "pending";
+  }
+
+  function valuesMatch(expected, actual, type) {
+    const exp = Array.isArray(expected) ? expected : [expected];
+    const act = String(actual ?? "").trim();
+    if (!act) return false;
+    const ty = String(type || "").toLowerCase();
+    return exp.some((raw) => {
+      const e = String(raw ?? "").trim(); if (!e) return false;
+      if (normalizeKey(e) === normalizeKey(act)) return true;
+      if (ty === "tel" || ty === "phone") {
+        const ed = e.replace(/\D/g, ""); const ad = act.replace(/\D/g, "");
+        return ed.length >= 7 && (ad.endsWith(ed.slice(-9)) || ed.endsWith(ad.slice(-9)));
+      }
+      if (ty === "number") return Number(e.replace(",", ".")) === Number(act.replace(",", "."));
+      if (ty === "date") {
+        const norm = (v) => { const m=v.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/)||v.match(/(\d{1,2})[-./](\d{1,2})[-./](\d{4})/); if(!m) return v; return m[1].length===4?`${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`:`${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`; };
+        return norm(e) === norm(act);
+      }
+      return normalizeKey(act).includes(normalizeKey(e)) || normalizeKey(e).includes(normalizeKey(act));
+    });
+  }
+
+  function correctionKey(portal, label, type, userScope) {
+    if (!userScope) return "";
+    const raw = `${String(userScope)}|${String(portal||"generic").toLowerCase()}|${normalizeKey(label)}|${String(type||"text").toLowerCase()}`;
+    let h = 0x811c9dc5;
+    for (let i=0;i<raw.length;i++){ h ^= raw.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return `corr_${h.toString(16).padStart(8,"0")}`;
+  }
+
+  function isCorrectionStorable(field) {
+    const type = String((field && field.type) || "").toLowerCase();
+    if (["password","file","hidden","checkbox","radio"].includes(type)) return false;
+    return !isRedTierField(field) && !isConsentCheckbox(field);
+  }
+
+  // Per-field language: German question gets German answer, English gets English.
+  function detectFieldLanguage(text) {
+    const t = String(text || "").toLowerCase();
+    if (!t.trim()) return "";
+    const de = (t.match(/\b(warum|möchtest|moechtest|wieso|weshalb|wie|was|welche|ihre|deine|sie|du|und|oder|nicht|mit|für|fuer|bei|uns|bewerbung|lebenslauf|anschreiben|geburtsdatum|anrede|geschlecht|staatsangehörigkeit|familienstand|führerschein|sprachkenntnisse|kündigungsfrist|gehaltsvorstellung|verfügbar|erfahren|kenntnisse|erfahrung|arbeitgeber|stelle|unternehmen)\b/g) || []).length + (/[äöüß]/.test(t) ? 2 : 0);
+    const en = (t.match(/\b(why|how|what|which|your|you|and|or|not|with|for|at|us|application|resume|cover|letter|date|birth|salutation|gender|nationality|marital|driving|license|language|notice|salary|available|hear|about|experience|employer|role|company)\b/g) || []).length;
+    if (de === en) return "";
+    return de > en ? "de" : "en";
+  }
+
   // ── Portal adapters ──────────────────────────────────────────────────
 
   const ADAPTER_DEFAULTS = {
@@ -701,6 +787,14 @@
     inputAcceptsAnyDocument,
     isDocumentAccepted,
     isLookupMatchConfident,
+    parseUploadSizeLimit,
+    classifyDocumentSlot,
+    documentSlotAllows,
+    classifyUploadSignal,
+    valuesMatch,
+    correctionKey,
+    detectFieldLanguage,
+    isCorrectionStorable,
     getPortalAdapter,
   };
 
