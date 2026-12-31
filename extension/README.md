@@ -1,4 +1,4 @@
-# Saarathi - ATS Auto-Fill & AI Copilot Browser Extension (v1.5.1)
+# Saarathi - ATS Auto-Fill & AI Copilot Browser Extension (v1.5.2)
 
 Manifest V3 browser extension for high-precision, automated ATS job applications on Greenhouse, Personio, Ashby, Workday, Lever, SmartRecruiters, Softgarden, JOIN, and modern career portals.
 

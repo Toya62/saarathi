@@ -128,13 +128,75 @@ export function resolveDateWindow(range: string, exact: string, now: Date = new 
 // Module-level in-memory cache to make tab & dataset switches instant (0ms)
 const jobsCacheMap = new Map<string, { data: JobRecord[]; timestamp: number }>();
 const CACHE_TTL_MS = 180_000; // 3 minutes cache per dataset
+const JOBS_SWR_PREFIX = "saarathi_jobs_v1:";
+
+function getJobsCacheUserId(): string {
+  try {
+    const raw = localStorage.getItem("karriere_user");
+    if (raw) {
+      const parsed = JSON.parse(raw) as { id?: string | number };
+      if (parsed && parsed.id != null) return String(parsed.id);
+    }
+  } catch {
+    // ignore storage errors in private mode
+  }
+  return "anon";
+}
+
+function jobsSwrKey(dataset: string): string {
+  return `${JOBS_SWR_PREFIX}${getJobsCacheUserId()}:${dataset}`;
+}
+
+export function readJobsSwrCache(dataset: string): JobRecord[] | null {
+  try {
+    if (typeof sessionStorage === "undefined") return null;
+    const raw = sessionStorage.getItem(jobsSwrKey(dataset));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { data?: JobRecord[]; timestamp?: number };
+    if (!parsed || !Array.isArray(parsed.data)) return null;
+    if (typeof parsed.timestamp === "number" && Date.now() - parsed.timestamp > CACHE_TTL_MS) {
+      sessionStorage.removeItem(jobsSwrKey(dataset));
+      return null;
+    }
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+export function writeJobsSwrCache(dataset: string, data: JobRecord[]): void {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    sessionStorage.setItem(
+      jobsSwrKey(dataset),
+      JSON.stringify({ data, timestamp: Date.now() }),
+    );
+  } catch {
+    // ignore quota or private mode errors
+  }
+}
 
 export function clearJobsCache(): void {
   jobsCacheMap.clear();
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    const toRemove: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const key = sessionStorage.key(i);
+      if (key && key.startsWith(JOBS_SWR_PREFIX)) {
+        toRemove.push(key);
+      }
+    }
+    for (const key of toRemove) {
+      sessionStorage.removeItem(key);
+    }
+  } catch {
+    // ignore private mode errors
+  }
 }
 
 onJobsCacheInvalidated(() => {
-  jobsCacheMap.clear();
+  clearJobsCache();
 });
 
 function jobKey(job: JobRecord): string {
@@ -1264,6 +1326,19 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
       return true;
     }
 
+    const swrData = readJobsSwrCache(dataset);
+    if (swrData) {
+      allJobs = swrData;
+      jobsCacheMap.set(dataset, { data: swrData, timestamp: Date.now() });
+      loadError = "";
+      if (datasetsError) setStatus(`Failed to load datasets: ${datasetsError}`, "error");
+      else setStatus("");
+      paintPortalOptions();
+      paint();
+      void reconcileTrackerAndActive();
+      return true;
+    }
+
     setStatus("Loading...", "loading");
     try {
       // Fast first paint: fetch only the first 50 rows (~47 KB / ~34 ms vs ~9.3 MB / ~1 s full dump).
@@ -1297,6 +1372,7 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
             if (seq !== loadSeq || state.dataset !== dataset) return;
             allJobs = fullJobs;
             jobsCacheMap.set(dataset, { data: fullJobs, timestamp: Date.now() });
+            writeJobsSwrCache(dataset, fullJobs);
             if (datasetsError) setStatus(`Failed to load datasets: ${datasetsError}`, "error");
             else setStatus("");
             paintPortalOptions();
@@ -1309,6 +1385,7 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
           });
       } else {
         jobsCacheMap.set(dataset, { data: firstRows, timestamp: Date.now() });
+        writeJobsSwrCache(dataset, firstRows);
       }
       return true;
     } catch (error) {

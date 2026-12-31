@@ -147,7 +147,7 @@
     });
   }
 
-  function markNeedsUser(el, reason) {
+  function markNeedsUser(el, reason, meta = {}) {
     if (el && el.dataset && el.dataset.sarathiNeedsUser) return;
     if (el) {
       const text = String(reason || "Needs your answer.");
@@ -155,7 +155,13 @@
       el.dataset.sarathiNeedsUser = text;
       el.title = text;
     }
-    if (lastFillReport) lastFillReport.needsUser.push({ label: describeField(el), reason: String(reason || "Needs your answer.") });
+    if (lastFillReport) {
+      lastFillReport.needsUser.push({
+        label: describeField(el),
+        reason: String(reason || "Needs your answer."),
+        action: meta && meta.action ? String(meta.action) : "",
+      });
+    }
   }
 
   function markNeedsReview(el, reason, suggestion = "") {
@@ -314,6 +320,30 @@
     return out;
   }
 
+  function detectStepIndicator() {
+    const stepRe = /(?:Step|Schritt)\s+(\d+)\s+(?:of|von)\s+(\d+)/i;
+    const selector = "[data-automation-id*='progress' i], [data-automation-id*='step' i], [role='progressbar'], [aria-label*='step' i], [aria-label*='schritt' i], nav, header, .progress, .stepper, .steps, [class*='step' i], [class*='progress' i]";
+    try {
+      const nodes = queryAllDeep(selector);
+      for (const el of nodes) {
+        if (el.closest && el.closest("#sarathi-review-panel, #sarathi-floating-pill, #sarathi-toast")) continue;
+        const aria = String(el.getAttribute?.("aria-label") || "");
+        const mAria = aria.match(stepRe);
+        if (mAria) {
+          return { current: Number(mAria[1]), total: Number(mAria[2]), label: `Step ${mAria[1]} of ${mAria[2]}` };
+        }
+        const text = String(el.textContent || "").replace(/\s+/g, " ").trim();
+        if (text && text.length <= 120) {
+          const mText = text.match(stepRe);
+          if (mText) {
+            return { current: Number(mText[1]), total: Number(mText[2]), label: `Step ${mText[1]} of ${mText[2]}` };
+          }
+        }
+      }
+    } catch { }
+    return null;
+  }
+
   function renderReviewPanel(options = {}) {
     if (!document.body) return;
     const oldPanel = document.getElementById("sarathi-review-panel");
@@ -347,6 +377,26 @@
     header.append(title, closeBtn);
     panel.appendChild(header);
 
+    const stepInfo = detectStepIndicator();
+    const portalAdapter = (() => {
+      try {
+        return Core && typeof Core.getPortalAdapter === "function"
+          ? Core.getPortalAdapter((identity && identity.portal) || detectPortal())
+          : null;
+      } catch {
+        return null;
+      }
+    })();
+    if (stepInfo || (portalAdapter && portalAdapter.multiStep)) {
+      const stepEl = document.createElement("div");
+      stepEl.id = "sarathi-review-step";
+      stepEl.className = "sarathi-review-step";
+      stepEl.textContent = stepInfo
+        ? `${stepInfo.label} (multi-step form, review before continuing)`
+        : "Multi-step form (Saarathi never clicks Next or Submit)";
+      panel.appendChild(stepEl);
+    }
+
     if (identity) {
       const identityEl = document.createElement("div");
       identityEl.className = `sarathi-review-identity${identity.needsConfirm || identity.conflict ? " warn" : ""}`;
@@ -372,7 +422,43 @@
       for (const item of needsUser.slice(0, 12)) {
         const li = document.createElement("li");
         li.className = "sarathi-review-item user";
-        li.textContent = `${item.label}: ${item.reason}`;
+        const msgSpan = document.createElement("span");
+        msgSpan.textContent = `${item.label}: ${item.reason}`;
+        li.appendChild(msgSpan);
+        if (item.action === "generate_missing_cv") {
+          const genBtn = document.createElement("button");
+          genBtn.type = "button";
+          genBtn.className = "sarathi-review-inline-btn";
+          genBtn.setAttribute("data-sarathi-action", "generate-cv");
+          genBtn.textContent = "Generate CV";
+          genBtn.addEventListener("click", async () => {
+            genBtn.disabled = true;
+            genBtn.textContent = "Generating...";
+            try {
+              const idInfo = identity || getPageIdentity();
+              const descEl = document.querySelector(".job-description, #job-description, [data-automation-id*='jobPostingDescription'], main, article");
+              const resp = await chrome.runtime.sendMessage({
+                action: "generate_missing_cv",
+                company: (idInfo && idInfo.company) || extractCompanyFromPage() || "",
+                position: (idInfo && idInfo.position) || extractPositionFromPage() || "",
+                job_url: window.location.href,
+                description: descEl ? String(descEl.textContent || "").trim().slice(0, 3000) : "",
+                location: (idInfo && idInfo.location) || "",
+              });
+              if (resp && resp.success) {
+                genBtn.textContent = "Started";
+                showToast("Tailored CV generation started in Saarathi.", "success");
+              } else {
+                throw new Error((resp && resp.error) || "Could not start CV generation");
+              }
+            } catch (err) {
+              genBtn.disabled = false;
+              genBtn.textContent = "Generate CV";
+              showToast(`Generate CV failed: ${err && err.message ? err.message : String(err)}`, "error");
+            }
+          });
+          li.appendChild(genBtn);
+        }
         list.appendChild(li);
       }
       panel.appendChild(list);
@@ -1484,12 +1570,43 @@
     markNeedsReview(fileInput, `This file is larger than the portal limit (${Math.round(limit/1024/1024*10)/10} MB). Upload a smaller file yourself.`, tooBig.name);
     return false;
   }
+  function uploadWrapperMeta(fileInput) {
+    const actionLabels = [];
+    let busy = false;
+    const seen = new Set();
+    let cur = fileInput?.parentElement;
+    let depth = 0;
+    while (cur && cur !== document.body && depth < 5) {
+      if (cur.getAttribute?.("aria-busy") === "true") busy = true;
+      try {
+        if (cur.querySelector?.("[aria-busy='true'], [role='progressbar'], [class*='spinner' i], [class*='loading' i], [data-testid*='spinner' i], [data-testid*='loading' i]")) {
+          busy = true;
+        }
+        const actionNodes = cur.querySelectorAll?.("button[aria-label], button[title], [data-testid]") || [];
+        for (const node of actionNodes) {
+          if (node === fileInput || node.contains?.(fileInput)) continue;
+          for (const attr of ["aria-label", "title", "data-testid"]) {
+            const val = String(node.getAttribute?.(attr) || "").trim();
+            if (val && !seen.has(val)) {
+              seen.add(val);
+              actionLabels.push(val);
+            }
+          }
+        }
+      } catch { }
+      if (cur.querySelectorAll?.("input[type='file']").length > 1 && depth > 1) break;
+      cur = cur.parentElement || cur.getRootNode?.()?.host || null;
+      depth++;
+    }
+    return { actionLabels, busy };
+  }
   async function verifyUploadCompletion(fileInput, files, timeoutMs = 3000) {
     const names = (files || []).map((f) => f?.name).filter(Boolean);
     const started = Date.now();
     let lastSignal = "pending";
     while (Date.now() - started <= timeoutMs) {
-      const signal = Core?.classifyUploadSignal ? Core.classifyUploadSignal(uploadContextText(fileInput), names) : "pending";
+      const meta = uploadWrapperMeta(fileInput);
+      const signal = Core?.classifyUploadSignal ? Core.classifyUploadSignal(uploadContextText(fileInput), names, meta) : "pending";
       lastSignal = signal;
       if (signal === "success") return { confirmed: true, signal };
       if (signal === "error") return { confirmed: false, signal };
@@ -2137,12 +2254,12 @@
         id: "phone",
         tier: 1,
         autocompletes: ["tel", "tel-national"],
-        includeRegex: /\b(phone|telephone|telefon|mobil|mobile_phone|handy)\b/i,
+        includeRegex: /\b(phone|telephone|telefon|telefonnummer|telefonnr|rufnummer|mobil|mobile_phone|handy)\b/i,
         excludeRegex: /\b(extension|ext|durchwahl|country_code|dial_code|calling_code|device_type)\b/i,
         score: function(keyInfo, el, tokens) {
           if (this.excludeRegex.test(keyInfo.combined)) return 0;
           if (el.type === "tel" || (keyInfo.autocomplete && this.autocompletes.includes(keyInfo.autocomplete))) return 1.0;
-          if (tokens.has("phone") || tokens.has("telefon") || tokens.has("mobil") || tokens.has("mobile") || keyInfo.automationId.includes("phone")) return 0.95;
+          if (tokens.has("phone") || tokens.has("telefon") || tokens.has("telefonnummer") || tokens.has("telefonnr") || tokens.has("rufnummer") || tokens.has("mobil") || tokens.has("mobile") || keyInfo.automationId.includes("phone")) return 0.95;
           if (this.includeRegex.test(keyInfo.id) || this.includeRegex.test(keyInfo.name)) return 0.85;
           if (this.includeRegex.test(keyInfo.label) || this.includeRegex.test(keyInfo.aria)) return 0.80;
           return 0;
@@ -2267,9 +2384,9 @@
       {
         id: "salary",
         tier: 2,
-        includeRegex: /\b(salary|gehalt|verguetung|desired_salary|gehaltserwartung)\b/i,
+        includeRegex: /\b(salary|gehalt|verg(?:ü|ue)tung|desired_salary|gehaltserwartung(?:en)?|gehaltsvorstellung(?:en)?|bruttojahresgehalt|wunschgehalt)\b/i,
         score: function(keyInfo, el, tokens) {
-          if (tokens.has("salary") || tokens.has("gehalt") || tokens.has("verguetung")) return 0.90;
+          if (tokens.has("salary") || tokens.has("gehalt") || tokens.has("verguetung") || tokens.has("vergütung") || tokens.has("gehaltsvorstellung") || tokens.has("gehaltserwartung") || tokens.has("wunschgehalt")) return 0.90;
           if (this.includeRegex.test(keyInfo.combined)) return 0.75;
           return 0;
         },
@@ -2283,7 +2400,7 @@
       {
         id: "availability",
         tier: 2,
-        includeRegex: /\b(start_date|earliest_start|available_from|verfuegbar|verfuegbarkeit|eintritt|notice_period|kuendigungsfrist)\b/i,
+        includeRegex: /\b(start_date|earliest_start|available_from|verf(?:ü|ue)gbar(?:\s*ab)?|verf(?:ü|ue)gbarkeit|eintritt|notice_period|k(?:ü|ue)ndigungsfrist)\b/i,
         score: function(keyInfo, el, tokens) {
           if (this.includeRegex.test(keyInfo.combined)) return 0.85;
           return 0;
@@ -3534,7 +3651,7 @@ function mountFloatingWidget() {
       if (item.el.dataset?.sarathiAttached || (item.el.files && item.el.files.length > 0)) continue;
       const spec = getDocumentSpec(item.intent, sources);
       if (!spec) {
-        if (item.intent === "cv") markNeedsUser(item.el, "Tailored CV for this job is missing. Master CV fallback is off, upload the tailored CV yourself.");
+        if (item.intent === "cv") markNeedsUser(item.el, "Tailored CV for this job is missing. Master CV fallback is off, upload the tailored CV yourself.", { action: "generate_missing_cv" });
         continue;
       }
       const prior = documentAlreadyAttached(item.el, spec, attachedDocKeys, appData);

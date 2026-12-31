@@ -5,14 +5,16 @@ candidate profile retrieval, resume PDF parsing with AI, and dynamic
 filter rules regeneration with keyword exclusion guardrails.
 """
 
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
+import re
 import time
 from typing import Any
 
 import pandas as pd
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel
 
 from src.ai.resume_parser import (
@@ -398,8 +400,82 @@ def job_descriptions(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+_SLIM_OMIT_FIELDS = (
+    "summary",
+    "matched_skills",
+    "gaps",
+    "gemini_summary",
+    "gemini_matched_skills",
+    "gemini_gaps",
+    "description",
+)
+
+_RELATIVE_DATE_DAYS: dict[str, int] = {
+    "today": 0,
+    "2d": 1,
+    "3d": 2,
+    "7d": 6,
+    "14d": 13,
+    "30d": 29,
+}
+
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+_JOBS_PAGE_CACHE_CONTROL = "private, max-age=30, stale-while-revalidate=120"
+
+
+def _apply_slim(records: list[dict[str, Any]], slim: bool) -> list[dict[str, Any]]:
+    if not slim:
+        return records
+    return [{k: v for k, v in item.items() if k not in _SLIM_OMIT_FIELDS} for item in records]
+
+
+def _build_date_filter_sql(raw_date: str | None, date_expr: str) -> tuple[str | None, list[str]]:
+    d = (raw_date or "").strip().lower()
+    if not d or d == "all":
+        return None, []
+    if ".." in d:
+        start, end = (part.strip() for part in d.split("..", 1))
+        clauses: list[str] = []
+        params: list[str] = []
+        if _ISO_DATE_RE.match(start):
+            clauses.append(f"SUBSTR({date_expr}, 1, 10) >= ?")
+            params.append(start)
+        if _ISO_DATE_RE.match(end):
+            clauses.append(f"SUBSTR({date_expr}, 1, 10) <= ?")
+            params.append(end)
+        if clauses:
+            return "(" + " AND ".join(clauses) + ")", params
+        return None, []
+    if _ISO_DATE_RE.match(d):
+        return f"SUBSTR({date_expr}, 1, 10) = ?", [d]
+    days = _RELATIVE_DATE_DAYS.get(d)
+    if days is not None:
+        cutoff = (datetime.utcnow().date() - timedelta(days=days)).isoformat()
+        return f"SUBSTR({date_expr}, 1, 10) >= ?", [cutoff]
+    return None, []
+
+
+def _build_page_response(payload: Any, request: Request, response: Response):
+    body = json.dumps(payload, sort_keys=True, default=str)
+    etag = f'W/"{hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]}"'
+    if_none_match = (request.headers.get("if-none-match") or "").strip()
+    if if_none_match:
+        tags = [t.strip() for t in if_none_match.split(",") if t.strip()]
+        if etag in tags or "*" in tags:
+            return Response(
+                status_code=304,
+                headers={"ETag": etag, "Cache-Control": _JOBS_PAGE_CACHE_CONTROL},
+            )
+    response.headers["ETag"] = etag
+    response.headers["Cache-Control"] = _JOBS_PAGE_CACHE_CONTROL
+    return payload
+
+
 @router.get("/jobs")
 def list_jobs(
+    request: Request,
+    response: Response,
     file: str | None = Query(None),
     dataset: str | None = Query(None),
     portal: str | None = Query(None),
@@ -407,6 +483,11 @@ def list_jobs(
     verdict: str | None = Query(None),
     min_score: int | None = Query(None),
     run_id: int | None = Query(None),
+    q: str | None = Query(None),
+    location: str | None = Query(None),
+    date: str | None = Query(None),
+    sort: str | None = Query(None),
+    slim: bool = Query(False),
     # Bug #3: opt-in server-side pagination. Without `limit` the endpoint
     # returns the full list as before; with it, a {total, limit, offset,
     # items} envelope. (No response_model: the envelope is a dict, not a list.)
@@ -418,12 +499,17 @@ def list_jobs(
     Supports both legacy dataset names and orthogonal portal/stage/verdict/run_id filters.
     """
     if not is_postgres() and not os.path.exists(DB_PATH):
-        return page_records([], limit, offset)
+        empty = page_records([], limit, offset)
+        return _build_page_response(empty, request, response) if limit is not None else empty
 
     conn = None
     try:
         _maybe_sync_dismissals(DB_PATH)
         raw_dataset = (file or dataset or "").lower().strip()
+        q_clean = (q or "").strip()
+        loc_clean = (location or "").strip()
+        date_clean = (date or "").strip().lower()
+        sort_clean = (sort or "").strip().lower()
         user_id = current_user.get("id", 0)
 
         cache_sig = json.dumps(
@@ -435,6 +521,11 @@ def list_jobs(
                 "v": (verdict or "").lower().strip(),
                 "m": min_score,
                 "r": run_id,
+                "q": q_clean.lower(),
+                "loc": loc_clean.lower(),
+                "dt": date_clean,
+                "sort": sort_clean,
+                "slim": bool(slim),
             },
             sort_keys=True,
         )
@@ -446,7 +537,7 @@ def list_jobs(
         if limit is not None:
             cached_page = cache_get_json(page_cache_key)
             if cached_page is not None:
-                return cached_page
+                return _build_page_response(cached_page, request, response)
         else:
             cached_jobs = cache_get_json(jobs_cache_key)
             if cached_jobs is not None:
@@ -687,10 +778,39 @@ def list_jobs(
             q_where.append(f"COALESCE({eval_alias}.score, 0) >= ?")
             params.append(int(min_score))
 
+        # Server-side keyword search filter (parameterized LIKE)
+        if q_clean:
+            like_q = f"%{q_clean.lower()}%"
+            q_where.append("(LOWER(j.title) LIKE ? OR LOWER(j.company) LIKE ? OR LOWER(j.location) LIKE ?)")
+            params.extend([like_q, like_q, like_q])
+
+        # Server-side location filter (parameterized LIKE)
+        if loc_clean:
+            like_loc = f"%{loc_clean.lower()}%"
+            q_where.append("LOWER(j.location) LIKE ?")
+            params.append(like_loc)
+
+        # Server-side date window filter
+        if date_clean:
+            date_expr = "COALESCE(NULLIF(j.date_posted, ''), j.scraped_at)" if has_date_posted_col else "j.scraped_at"
+            date_sql, date_params = _build_date_filter_sql(date_clean, date_expr)
+            if date_sql:
+                q_where.append(date_sql)
+                params.extend(date_params)
+
         where_clause = " AND ".join(q_where) if q_where else "1=1"
-        order_clause = f"ORDER BY COALESCE({eval_alias}.score, 0) DESC, j.id DESC"
-        if is_pre_ai:
+        sort_allowlist = {
+            "scraped_desc": "j.scraped_at DESC, j.id DESC",
+            "score_desc": f"COALESCE({eval_alias}.score, 0) DESC, j.id DESC",
+            "company_asc": "LOWER(j.company) ASC, j.id DESC",
+            "title_asc": "LOWER(j.title) ASC, j.id DESC",
+        }
+        if sort_clean:
+            order_clause = f"ORDER BY {sort_allowlist.get(sort_clean, sort_allowlist['scraped_desc'])}"
+        elif is_pre_ai:
             order_clause = "ORDER BY j.id DESC LIMIT 200"
+        else:
+            order_clause = f"ORDER BY COALESCE({eval_alias}.score, 0) DESC, j.id DESC"
 
         # Fast SQL-level pagination path (caches small ~45 KB page instead of 9+ MB full dump).
         if limit is not None and not is_pre_ai:
@@ -708,7 +828,7 @@ def list_jobs(
             page_cur.execute(q_page, params + [int(limit), int(offset)])
             rows = _rows_to_dicts(page_cur)
             conn.close()
-            items = _fast_clean_jobs_rows(rows, dedup=False)
+            items = _apply_slim(_fast_clean_jobs_rows(rows, dedup=False), slim)
             payload = {
                 "total": total,
                 "limit": limit,
@@ -716,16 +836,104 @@ def list_jobs(
                 "items": items,
             }
             cache_set_json(page_cache_key, payload, ttl=60)
-            return payload
+            return _build_page_response(payload, request, response)
 
         q = f"{base_select}\n{q_join}\nWHERE {where_clause}\n{order_clause}"
         cur = conn.cursor()
         cur.execute(q, params)
         rows = _rows_to_dicts(cur)
         conn.close()
-        records = _fast_clean_jobs_rows(rows)
+        records = _apply_slim(_fast_clean_jobs_rows(rows), slim)
         cache_set_json(jobs_cache_key, records)
-        return page_records(records, limit, offset)
+        paged = page_records(records, limit, offset)
+        return _build_page_response(paged, request, response) if limit is not None else paged
+    except Exception as e:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/jobs/{job_id}/detail")
+def get_job_detail(
+    job_id: int,
+    current_user: dict[str, Any] = Depends(get_current_user),
+):
+    """Return heavy drawer detail fields for a single job, scoped to current_user."""
+    if not is_postgres() and not os.path.exists(DB_PATH):
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    conn = None
+    try:
+        conn = get_db_connection(DB_PATH)
+        has_user_jobs, _has_portal_col, _has_run_id_col, _has_date_posted_col = _get_schema_flags(conn)
+        user_id = current_user.get("id", 0)
+        cur = conn.cursor()
+
+        if has_user_jobs:
+            if user_id > 0:
+                cur.execute(
+                    """
+                    SELECT j.id,
+                           COALESCE(uj.summary, '') AS summary,
+                           COALESCE(uj.matched_skills, '') AS matched_skills,
+                           COALESCE(uj.gaps, '') AS gaps,
+                           COALESCE(j.description, '') AS description
+                    FROM jobs j
+                    LEFT JOIN user_jobs uj ON uj.job_id = j.id AND uj.user_id = ?
+                    WHERE j.id = ?
+                    """,
+                    [user_id, job_id],
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT j.id,
+                           '' AS summary,
+                           '' AS matched_skills,
+                           '' AS gaps,
+                           COALESCE(j.description, '') AS description
+                    FROM jobs j
+                    WHERE j.id = ?
+                    """,
+                    [job_id],
+                )
+        else:
+            cur.execute(
+                """
+                SELECT j.id,
+                       COALESCE(e.summary, '') AS summary,
+                       COALESCE(e.matched_skills, '') AS matched_skills,
+                       COALESCE(e.gaps, '') AS gaps,
+                       COALESCE(j.description, '') AS description
+                FROM jobs j
+                LEFT JOIN evaluations e ON e.job_id = j.id
+                WHERE j.id = ?
+                """,
+                [job_id],
+            )
+
+        rows = _rows_to_dicts(cur)
+        conn.close()
+        if not rows:
+            raise HTTPException(status_code=404, detail="Job not found")
+        row = rows[0]
+        return {
+            "id": row.get("id"),
+            "summary": row.get("summary") or "",
+            "matched_skills": row.get("matched_skills") or "",
+            "gaps": row.get("gaps") or "",
+            "description": row.get("description") or "",
+        }
+    except HTTPException:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        raise
     except Exception as e:
         if conn is not None:
             try:

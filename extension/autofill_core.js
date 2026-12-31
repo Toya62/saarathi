@@ -620,13 +620,19 @@
     return s === d;
   }
 
-  function classifyUploadSignal(text, filenames) {
+  const UPLOAD_ACTION_CONFIRM_RE = /(remove|delete|clear|replace|entfernen|l(?:ö|oe)schen|ersetzen|uploaded|hochgeladen)/i;
+
+  function classifyUploadSignal(text, filenames, meta = {}) {
     const t = String(text || "").toLowerCase();
     const names = (filenames || []).map((n) => String(n || "").toLowerCase()).filter(Boolean);
     const hasName = names.length > 0 && names.every((n) => t.includes(n));
+    const busy = Boolean(meta && meta.busy);
+    const actionLabels = Array.isArray(meta && meta.actionLabels) ? meta.actionLabels : [];
+    const hasConfirmAction = actionLabels.some((lbl) => UPLOAD_ACTION_CONFIRM_RE.test(String(lbl || "")));
     if (/(upload failed|failed to upload|error uploading|invalid file|file too large|datei zu groß|fehler beim hochladen|hochladen fehlgeschlagen|nicht unterstützt|unsupported file)/i.test(t)) return "error";
-    if (/(uploading|please wait|wird hochgeladen|hochladen läuft|processing file|verarbeitung läuft)/i.test(t) || /\b\d{1,3}\s*%/.test(t) && !/(100\s*%|complete|completed|erfolgreich)/i.test(t)) return "progress";
+    if (busy || /(uploading|please wait|wird hochgeladen|hochladen läuft|processing file|verarbeitung läuft)/i.test(t) || /\b\d{1,3}\s*%/.test(t) && !/(100\s*%|complete|completed|erfolgreich)/i.test(t)) return "progress";
     if (hasName && /(uploaded|upload complete|successfully|erfolgreich|hochgeladen|remove|delete|replace|entfernen|löschen|ersetzen|change file|datei ändern)/i.test(t)) return "success";
+    if (hasConfirmAction) return "success";
     if (hasName) return "named";
     return "pending";
   }

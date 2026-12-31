@@ -363,4 +363,20 @@ describe("jobsView Astryx token bar contract", () => {
     });
     delete (client.api as any).jobsPage;
   });
+
+  it("clears user-scoped sessionStorage SWR cache keys on clearJobsCache", async () => {
+    localStorage.setItem("karriere_user", JSON.stringify({ id: 42 }));
+    sessionStorage.setItem(
+      "saarathi_jobs_v1:42:ai_approved",
+      JSON.stringify({ data: [{ company: "Cached Co", title: "Role" }], timestamp: Date.now() }),
+    );
+    sessionStorage.setItem("saarathi_jobs_v1:99:best_jobs", JSON.stringify({ data: [], timestamp: Date.now() }));
+    sessionStorage.setItem("unrelated_key", "keep-me");
+
+    clearJobsCache();
+
+    expect(sessionStorage.getItem("saarathi_jobs_v1:42:ai_approved")).toBeNull();
+    expect(sessionStorage.getItem("saarathi_jobs_v1:99:best_jobs")).toBeNull();
+    expect(sessionStorage.getItem("unrelated_key")).toBe("keep-me");
+  });
 });

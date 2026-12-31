@@ -250,6 +250,11 @@ export const api = {
     verdict?: string;
     min_score?: number;
     run_id?: number;
+    q?: string;
+    location?: string;
+    date?: string;
+    sort?: string;
+    slim?: boolean;
     limit: number;
     offset: number;
   }) =>
@@ -447,6 +452,17 @@ export const api = {
       request<any>(`/api/email-reviews/${reviewId}/confirm`, undefined, "POST", { application_id: applicationId }),
     dismiss: (reviewId: number) =>
       request<any>(`/api/email-reviews/${reviewId}/dismiss`, undefined, "POST", {}),
+  },
+  inbound: {
+    status: () =>
+      request<{ address: string; token_prefix: string; configured: boolean }>("/api/integrations/inbound"),
+    rotate: () =>
+      request<{ address: string; token_prefix: string; configured: boolean }>(
+        "/api/integrations/inbound/rotate",
+        undefined,
+        "POST",
+        {},
+      ),
   },
   aiKeys: {
     list: () => request<UserAiKey[]>("/api/ai-keys"),

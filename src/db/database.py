@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
 import threading
 from typing import Any
@@ -850,6 +851,30 @@ def _apply_migrations(cursor, is_pg: bool):
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_application_timeline_app ON application_timeline(user_id, application_id);")
         cursor.execute("INSERT INTO schema_migrations (version) VALUES (?)", ("017_gmail_sync_phase1",))
 
+    # Migration 018: per-user inbound forwarding email token
+    if "018_inbound_forwarding" not in applied:
+        if is_pg:
+            cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS inbound_token TEXT;")
+            cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_inbound_token ON users(inbound_token);")
+        else:
+            cursor.execute("PRAGMA table_info(users);")
+            user_cols = {r[1] for r in cursor.fetchall()}
+            if "inbound_token" not in user_cols:
+                cursor.execute("ALTER TABLE users ADD COLUMN inbound_token TEXT;")
+            cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_inbound_token ON users(inbound_token);")
+        cursor.execute("INSERT INTO schema_migrations (version) VALUES (?)", ("018_inbound_forwarding",))
+
+    # Migration 019: per-portal breakdown JSON on scraper_runs
+    if "019_scraper_run_portal_stats" not in applied:
+        if is_pg:
+            cursor.execute("ALTER TABLE scraper_runs ADD COLUMN IF NOT EXISTS portal_stats_json TEXT;")
+        else:
+            cursor.execute("PRAGMA table_info(scraper_runs);")
+            sr_cols = {r[1] for r in cursor.fetchall()}
+            if "portal_stats_json" not in sr_cols:
+                cursor.execute("ALTER TABLE scraper_runs ADD COLUMN portal_stats_json TEXT;")
+        cursor.execute("INSERT INTO schema_migrations (version) VALUES (?)", ("019_scraper_run_portal_stats",))
+
 
 def setup_db(db_path: str | os.PathLike[str] = DB_PATH):
     """Create schema (jobs / evaluations / applications) and covering indexes.
@@ -886,7 +911,8 @@ def setup_db(db_path: str | os.PathLike[str] = DB_PATH):
             completed_at TEXT,
             jobs_scraped INTEGER DEFAULT 0,
             jobs_matched INTEGER DEFAULT 0,
-            error_message TEXT
+            error_message TEXT,
+            portal_stats_json TEXT
         );
         CREATE TABLE IF NOT EXISTS jobs (
             id SERIAL PRIMARY KEY,
@@ -1303,6 +1329,7 @@ def setup_db(db_path: str | os.PathLike[str] = DB_PATH):
         jobs_scraped INTEGER DEFAULT 0,
         jobs_matched INTEGER DEFAULT 0,
         error_message TEXT,
+        portal_stats_json TEXT,
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     )
     ''')
@@ -2296,6 +2323,69 @@ def get_user_by_verification_token(token: str, conn=None) -> dict | None:
             conn.close()
 
 
+def get_or_create_inbound_token(user_id: int, conn=None) -> str:
+    """Return the user's inbound forwarding token, creating one if missing."""
+    close_after = False
+    if conn is None:
+        conn = get_db_connection()
+        close_after = True
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT inbound_token FROM users WHERE id = ?", (int(user_id),))
+        row = cur.fetchone()
+        if row and row[0]:
+            return str(row[0])
+        token = secrets.token_hex(16)
+        cur.execute(
+            "UPDATE users SET inbound_token = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (token, int(user_id)),
+        )
+        conn.commit()
+        return token
+    finally:
+        if close_after:
+            conn.close()
+
+
+def rotate_inbound_token(user_id: int, conn=None) -> str:
+    """Generate and persist a new inbound forwarding token, invalidating the old one."""
+    close_after = False
+    if conn is None:
+        conn = get_db_connection()
+        close_after = True
+    try:
+        token = secrets.token_hex(16)
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE users SET inbound_token = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (token, int(user_id)),
+        )
+        conn.commit()
+        return token
+    finally:
+        if close_after:
+            conn.close()
+
+
+def get_user_by_inbound_token(token: str, conn=None) -> dict | None:
+    """Fetch user matching an active inbound forwarding token."""
+    cleaned = (token or "").strip()
+    if not cleaned:
+        return None
+    close_after = False
+    if conn is None:
+        conn = get_db_connection()
+        close_after = True
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM users WHERE inbound_token = ?", (cleaned,))
+        row = cur.fetchone()
+        return _row_to_dict(cur, row) if row else None
+    finally:
+        if close_after:
+            conn.close()
+
+
 def get_user_by_email(email: str, conn=None) -> dict | None:
     """Fetch user by email address."""
     close_after = False
@@ -2950,7 +3040,63 @@ def create_scraper_run(user_id: int, portal: str, days: int = 1, queries: str = 
             conn.close()
 
 
-def update_scraper_run(run_id: int, status: str = "completed", jobs_scraped: int = 0, jobs_matched: int = 0, error_message: str = "", conn=None) -> bool:
+def _safe_int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _parse_portal_stats_json(raw: Any) -> list[dict[str, Any]]:
+    """Parse scraper_runs.portal_stats_json into normalized portal stat entries."""
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+
+    items: list[dict[str, Any]] = []
+    if isinstance(data, list):
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            portal = str(entry.get("portal") or "").strip()
+            if not portal:
+                continue
+            items.append(
+                {
+                    "portal": portal,
+                    "found": _safe_int(entry.get("found")),
+                    "new": _safe_int(entry.get("new")),
+                    "skipped": _safe_int(entry.get("skipped")),
+                }
+            )
+    elif isinstance(data, dict):
+        for key, entry in data.items():
+            portal = str(key or "").strip()
+            if not portal or not isinstance(entry, dict):
+                continue
+            items.append(
+                {
+                    "portal": portal,
+                    "found": _safe_int(entry.get("found")),
+                    "new": _safe_int(entry.get("new")),
+                    "skipped": _safe_int(entry.get("skipped")),
+                }
+            )
+    return items
+
+
+def update_scraper_run(
+    run_id: int,
+    status: str = "completed",
+    jobs_scraped: int = 0,
+    jobs_matched: int = 0,
+    error_message: str = "",
+    portal_stats: dict | list | None = None,
+    conn=None,
+) -> bool:
     """Update scraper run progress and completion state."""
     close_after = False
     if conn is None:
@@ -2960,10 +3106,17 @@ def update_scraper_run(run_id: int, status: str = "completed", jobs_scraped: int
         cur = conn.cursor()
         from datetime import datetime
         now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
-        cur.execute(
-            "UPDATE scraper_runs SET status = ?, jobs_scraped = ?, jobs_matched = ?, error_message = ?, completed_at = ? WHERE id = ?",
-            (status, jobs_scraped, jobs_matched, error_message, now_str, run_id),
-        )
+        if portal_stats is not None:
+            portal_stats_json = json.dumps(portal_stats)
+            cur.execute(
+                "UPDATE scraper_runs SET status = ?, jobs_scraped = ?, jobs_matched = ?, error_message = ?, completed_at = ?, portal_stats_json = ? WHERE id = ?",
+                (status, jobs_scraped, jobs_matched, error_message, now_str, portal_stats_json, run_id),
+            )
+        else:
+            cur.execute(
+                "UPDATE scraper_runs SET status = ?, jobs_scraped = ?, jobs_matched = ?, error_message = ?, completed_at = ? WHERE id = ?",
+                (status, jobs_scraped, jobs_matched, error_message, now_str, run_id),
+            )
         conn.commit()
         return True
     except Exception:
@@ -2988,16 +3141,17 @@ def get_user_scraper_runs(user_id: int, limit: int = 20, conn=None) -> list[dict
         cleanup_stale_scraper_runs(timeout_hours=1, conn=conn)
         cur = conn.cursor()
         cur.execute(
-            "SELECT id, user_id, portal, days, queries, status, started_at, completed_at, jobs_scraped, jobs_matched, error_message FROM scraper_runs WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+            "SELECT id, user_id, portal, days, queries, status, started_at, completed_at, jobs_scraped, jobs_matched, error_message, portal_stats_json FROM scraper_runs WHERE user_id = ? ORDER BY id DESC LIMIT ?",
             (user_id, limit),
         )
         rows = cur.fetchall()
-        keys = ["id", "user_id", "portal", "days", "queries", "status", "started_at", "completed_at", "jobs_scraped", "jobs_matched", "error_message"]
+        keys = ["id", "user_id", "portal", "days", "queries", "status", "started_at", "completed_at", "jobs_scraped", "jobs_matched", "error_message", "portal_stats_json"]
         result = []
         for r in rows:
             d = dict(zip(keys, r))
             d["scraped_count"] = d.get("jobs_scraped", 0)
             d["approved_count"] = d.get("jobs_matched", 0)
+            d["portal_stats"] = _parse_portal_stats_json(d.pop("portal_stats_json", None))
             result.append(d)
         return result
     finally:

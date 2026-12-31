@@ -78,6 +78,12 @@ interface ReviewsResponse {
   important_count?: number;
 }
 
+interface InboundStatusResponse {
+  address: string;
+  token_prefix: string;
+  configured: boolean;
+}
+
 const MAIL_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>`;
 
 const GMAIL_ERROR_MESSAGES: Record<string, string> = {
@@ -289,6 +295,7 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
         <div id="kjc-gmail-actions" class="kjc-gmail-actions"></div>
       </div>
       <dl id="kjc-gmail-health" class="kjc-gmail-health" aria-label="Gmail sync details" hidden></dl>
+      <section id="kjc-inbound-card" class="kjc-inbound-card" aria-label="Forwarding email setup" hidden></section>
       <div id="kjc-gmail-notice" class="kjc-gmail-notice" role="status" aria-live="polite" hidden></div>
       <div id="kjc-email-review-list" class="kjc-gmail-reviews" aria-live="polite">
         <div class="kjc-gmail-state kjc-gmail-state--loading" role="status">Checking Gmail and loading messages that need review…</div>
@@ -300,13 +307,17 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
   const statusTextEl = container.querySelector<HTMLElement>("#kjc-gmail-status-text")!;
   const actionsEl = container.querySelector<HTMLElement>("#kjc-gmail-actions")!;
   const healthEl = container.querySelector<HTMLElement>("#kjc-gmail-health")!;
+  const inboundEl = container.querySelector<HTMLElement>("#kjc-inbound-card")!;
   const noticeEl = container.querySelector<HTMLElement>("#kjc-gmail-notice")!;
   const reviewListEl = container.querySelector<HTMLElement>("#kjc-email-review-list")!;
 
-  if (!barEl || !statusTextEl || !actionsEl || !healthEl || !noticeEl || !reviewListEl) return;
+  if (!barEl || !statusTextEl || !actionsEl || !healthEl || !inboundEl || !noticeEl || !reviewListEl) return;
 
   const callbackNotice = consumeGmailCallbackParam();
   let statusData: GmailStatusResponse | null = null;
+  let inboundData: InboundStatusResponse | null = null;
+  let inboundCopied = false;
+  let inboundRotating = false;
   let reviewsData: ReviewsResponse | null = null;
   let loadError = "";
   let loadingReviews = true;
@@ -404,6 +415,67 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
         </div>`
       )
       .join("");
+  }
+
+  function renderInboundCard(): void {
+    if (!inboundData?.address) {
+      inboundEl.hidden = true;
+      inboundEl.innerHTML = "";
+      return;
+    }
+    inboundEl.hidden = false;
+    inboundEl.innerHTML = `
+      <div class="kjc-inbound-head">
+        <span class="kjc-inbound-title">Forwarding email (no Google sign-in required)</span>
+      </div>
+      <div class="kjc-inbound-row">
+        <code class="kjc-inbound-address" data-role="inbound-address">${escapeHtml(inboundData.address)}</code>
+        <div class="kjc-inbound-actions">
+          <button type="button" class="kjc-btn" data-action="copy-inbound">${inboundCopied ? "Copied" : "Copy"}</button>
+          <button type="button" class="kjc-btn" data-action="rotate-inbound"${inboundRotating ? " disabled" : ""}>${inboundRotating ? "Rotating..." : "Rotate"}</button>
+        </div>
+      </div>
+      <p class="kjc-inbound-tip">Tip: In Gmail Settings, add a filter for job emails and forward matches to this address.</p>
+    `;
+    const copyBtn = inboundEl.querySelector<HTMLButtonElement>('button[data-action="copy-inbound"]');
+    if (copyBtn) {
+      copyBtn.onclick = () => {
+        const address = inboundData?.address;
+        if (!address) return;
+        const markCopied = () => {
+          inboundCopied = true;
+          renderInboundCard();
+        };
+        if (navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(address).then(markCopied).catch(() => {
+            setNotice("error", "Could not copy the forwarding address. Select it manually.");
+          });
+        } else {
+          markCopied();
+        }
+      };
+    }
+    const rotateBtn = inboundEl.querySelector<HTMLButtonElement>('button[data-action="rotate-inbound"]');
+    if (rotateBtn) {
+      rotateBtn.onclick = () => void rotateInboundAddress();
+    }
+  }
+
+  async function rotateInboundAddress(): Promise<void> {
+    if (inboundRotating || !api.inbound?.rotate) return;
+    inboundRotating = true;
+    inboundCopied = false;
+    renderInboundCard();
+    try {
+      inboundData = await api.inbound.rotate();
+      inboundRotating = false;
+      renderInboundCard();
+      setNotice("success", "Forwarding address rotated. The old address is now inactive.");
+    } catch (err) {
+      inboundRotating = false;
+      renderInboundCard();
+      setNotice("error", `Could not rotate forwarding address: ${errorMessage(err)}`);
+    }
   }
 
   async function startConnect(btn?: HTMLButtonElement): Promise<void> {
@@ -842,8 +914,18 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
       renderReviewArea();
     }
     try {
-      const [status, reviews] = await Promise.all([api.gmail.status(), api.gmail.reviews("PENDING")]);
+      const inboundPromise = api.inbound?.status
+        ? api.inbound.status().catch(() => null)
+        : Promise.resolve(null);
+      const [status, reviews, inbound] = await Promise.all([
+        api.gmail.status(),
+        api.gmail.reviews("PENDING"),
+        inboundPromise,
+      ]);
       statusData = status;
+      if (inbound && inbound.address) {
+        inboundData = inbound;
+      }
       reviewsData = reviews || { items: [], applications: [] };
       applications = Array.isArray(reviewsData.applications) ? reviewsData.applications : [];
       loadError = "";
@@ -858,6 +940,7 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
       busy.clear();
       renderBar();
       renderHealth();
+      renderInboundCard();
       renderNotice();
       renderReviewArea();
     } catch (err) {
@@ -865,6 +948,7 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
       loadError = errorMessage(err);
       renderBar();
       renderHealth();
+      renderInboundCard();
       renderNotice();
       renderReviewArea();
     }

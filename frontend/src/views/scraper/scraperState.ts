@@ -155,6 +155,14 @@ export function parseSources(payload: unknown): PortalSource[] {
   return out;
 }
 
+/** Per-portal breakdown entry attached to a scraper run. */
+export interface PortalStat {
+  portal: string;
+  found: number;
+  new: number;
+  skipped: number;
+}
+
 /** One row from GET /api/scraper/runs. */
 export interface RunRecord {
   id: number;
@@ -167,11 +175,52 @@ export interface RunRecord {
   jobs_scraped: number;
   jobs_matched: number;
   error_message: string;
+  portal_stats: PortalStat[];
 }
 
 function toFiniteNumber(value: unknown): number {
   const num = Number(value);
   return Number.isFinite(num) ? num : 0;
+}
+
+function parsePortalStats(raw: unknown): PortalStat[] {
+  if (!raw) return [];
+  let data: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  const out: PortalStat[] = [];
+  if (Array.isArray(data)) {
+    for (const item of data) {
+      if (!item || typeof item !== "object") continue;
+      const entry = item as Record<string, unknown>;
+      const portal = typeof entry.portal === "string" ? entry.portal.trim() : "";
+      if (!portal) continue;
+      out.push({
+        portal,
+        found: toFiniteNumber(entry.found),
+        new: toFiniteNumber(entry.new),
+        skipped: toFiniteNumber(entry.skipped),
+      });
+    }
+  } else if (data && typeof data === "object") {
+    for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+      const portal = key.trim();
+      if (!portal || !value || typeof value !== "object") continue;
+      const entry = value as Record<string, unknown>;
+      out.push({
+        portal,
+        found: toFiniteNumber(entry.found),
+        new: toFiniteNumber(entry.new),
+        skipped: toFiniteNumber(entry.skipped),
+      });
+    }
+  }
+  return out;
 }
 
 /** Parse run history and normalise legacy aliases (scraped_count / approved_count). */
@@ -195,6 +244,7 @@ export function parseRuns(payload: unknown): RunRecord[] {
       jobs_scraped: toFiniteNumber(r.jobs_scraped ?? r.scraped_count),
       jobs_matched: toFiniteNumber(r.jobs_matched ?? r.approved_count),
       error_message: typeof r.error_message === "string" ? r.error_message : "",
+      portal_stats: parsePortalStats(r.portal_stats ?? r.portal_stats_json),
     });
   }
   return out;
