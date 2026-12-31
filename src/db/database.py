@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
 import threading
 from typing import Any
@@ -849,6 +850,19 @@ def _apply_migrations(cursor, is_pg: bool):
         cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS unq_application_timeline_review ON application_timeline(review_id);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_application_timeline_app ON application_timeline(user_id, application_id);")
         cursor.execute("INSERT INTO schema_migrations (version) VALUES (?)", ("017_gmail_sync_phase1",))
+
+    # Migration 018: per-user inbound forwarding email token
+    if "018_inbound_forwarding" not in applied:
+        if is_pg:
+            cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS inbound_token TEXT;")
+            cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_inbound_token ON users(inbound_token);")
+        else:
+            cursor.execute("PRAGMA table_info(users);")
+            user_cols = {r[1] for r in cursor.fetchall()}
+            if "inbound_token" not in user_cols:
+                cursor.execute("ALTER TABLE users ADD COLUMN inbound_token TEXT;")
+            cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_inbound_token ON users(inbound_token);")
+        cursor.execute("INSERT INTO schema_migrations (version) VALUES (?)", ("018_inbound_forwarding",))
 
 
 def setup_db(db_path: str | os.PathLike[str] = DB_PATH):
@@ -2289,6 +2303,69 @@ def get_user_by_verification_token(token: str, conn=None) -> dict | None:
     try:
         cur = conn.cursor()
         cur.execute("SELECT * FROM users WHERE verification_token = ?", (token.strip(),))
+        row = cur.fetchone()
+        return _row_to_dict(cur, row) if row else None
+    finally:
+        if close_after:
+            conn.close()
+
+
+def get_or_create_inbound_token(user_id: int, conn=None) -> str:
+    """Return the user's inbound forwarding token, creating one if missing."""
+    close_after = False
+    if conn is None:
+        conn = get_db_connection()
+        close_after = True
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT inbound_token FROM users WHERE id = ?", (int(user_id),))
+        row = cur.fetchone()
+        if row and row[0]:
+            return str(row[0])
+        token = secrets.token_hex(16)
+        cur.execute(
+            "UPDATE users SET inbound_token = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (token, int(user_id)),
+        )
+        conn.commit()
+        return token
+    finally:
+        if close_after:
+            conn.close()
+
+
+def rotate_inbound_token(user_id: int, conn=None) -> str:
+    """Generate and persist a new inbound forwarding token, invalidating the old one."""
+    close_after = False
+    if conn is None:
+        conn = get_db_connection()
+        close_after = True
+    try:
+        token = secrets.token_hex(16)
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE users SET inbound_token = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (token, int(user_id)),
+        )
+        conn.commit()
+        return token
+    finally:
+        if close_after:
+            conn.close()
+
+
+def get_user_by_inbound_token(token: str, conn=None) -> dict | None:
+    """Fetch user matching an active inbound forwarding token."""
+    cleaned = (token or "").strip()
+    if not cleaned:
+        return None
+    close_after = False
+    if conn is None:
+        conn = get_db_connection()
+        close_after = True
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM users WHERE inbound_token = ?", (cleaned,))
         row = cur.fetchone()
         return _row_to_dict(cur, row) if row else None
     finally:

@@ -453,6 +453,17 @@ export const api = {
     dismiss: (reviewId: number) =>
       request<any>(`/api/email-reviews/${reviewId}/dismiss`, undefined, "POST", {}),
   },
+  inbound: {
+    status: () =>
+      request<{ address: string; token_prefix: string; configured: boolean }>("/api/integrations/inbound"),
+    rotate: () =>
+      request<{ address: string; token_prefix: string; configured: boolean }>(
+        "/api/integrations/inbound/rotate",
+        undefined,
+        "POST",
+        {},
+      ),
+  },
   aiKeys: {
     list: () => request<UserAiKey[]>("/api/ai-keys"),
     add: (provider: string, key: string) =>
