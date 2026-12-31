@@ -175,41 +175,65 @@
   }
 
 
-  // Local correction learning: portal + label hash only as key, value stays in
-  // chrome.storage.local on this device. Never sent as telemetry, never for
-  // consent/EEO/password/file fields.
+  // Local correction learning: user-scoped, portal + label hash key, value
+  // stays in chrome.storage.local. No scope (signed out / unknown user) means
+  // no read and no write. Old unscoped v1 data is dropped, never migrated.
+  // Never telemetry, never consent/EEO/password/file.
   let correctionCache = null;
+  let correctionScope = "";
   async function loadCorrections() {
     if (correctionCache) return correctionCache;
     try {
-      const res = await chrome.storage.local.get(["sarathi_corrections_v1"]);
-      correctionCache = res?.sarathi_corrections_v1 || {};
-    } catch { correctionCache = {}; }
+      const res = await chrome.storage.local.get(["sarathi_corrections_v2", "sarathi_correction_scope", "sarathi_corrections_v1"]);
+      correctionScope = String(res?.sarathi_correction_scope || "");
+      correctionCache = correctionScope ? (res?.sarathi_corrections_v2 || {}) : {};
+      if (res?.sarathi_corrections_v1) await chrome.storage.local.remove(["sarathi_corrections_v1"]);
+    } catch { correctionCache = {}; correctionScope = ""; }
     return correctionCache;
   }
-  function correctionFor(el) {
-    if (!Core?.correctionKey || !correctionCache) return "";
+  function correctionEntryFor(el) {
+    if (!Core?.correctionKey || !correctionCache || !correctionScope) return null;
     const keyInfo = extractFieldKey(el);
     const field = { type: (el.getAttribute?.("type") || el.tagName || "").toLowerCase(), label: keyInfo.label, combined: keyInfo.combined };
-    if (Core.isCorrectionStorable && !Core.isCorrectionStorable(field)) return "";
-    const entry = correctionCache[Core.correctionKey(detectPortal(), keyInfo.label || keyInfo.combined, field.type)];
-    return entry?.value ? String(entry.value) : "";
+    if (Core.isCorrectionStorable && !Core.isCorrectionStorable(field)) return null;
+    return correctionCache[Core.correctionKey(detectPortal(), keyInfo.label || keyInfo.combined, field.type, correctionScope)] || null;
+  }
+  // A correction only fills when the profile has no value, or the profile
+  // value is unchanged since the correction was made. If the profile moved
+  // on, profile wins and the correction becomes an amber suggestion.
+  function applyCorrection(el, profileValue) {
+    if (el.dataset?.sarathiFromCorrection) return { value: profileValue, fromCorrection: true };
+    const entry = correctionEntryFor(el);
+    if (!entry?.value) return { value: profileValue, fromCorrection: false };
+    const corrected = String(entry.value);
+    const profile = String(profileValue ?? "").trim();
+    if (!profile || (entry.profileValue !== undefined && String(entry.profileValue).trim() === profile)) {
+      el.dataset.sarathiFromCorrection = "true";
+      el.title = "Filled from your local correction. Check it before you submit.";
+      return { value: corrected, fromCorrection: true };
+    }
+    if (corrected !== profile) {
+      markNeedsReview(el, "Your profile value was used. A different local correction exists.", corrected);
+    }
+    return { value: profileValue, fromCorrection: false };
   }
   async function rememberCorrection(el) {
     if (!Core?.correctionKey || !el?.dataset?.sarathiFilled) return;
+    await loadCorrections();
+    if (!correctionScope) return;
     const keyInfo = extractFieldKey(el);
     const type = (el.getAttribute?.("type") || el.tagName || "").toLowerCase();
     const field = { type, label: keyInfo.label, combined: keyInfo.combined };
     if (Core.isCorrectionStorable && !Core.isCorrectionStorable(field)) return;
     const value = String(el.value || "").trim().slice(0, 500);
     if (!value) return;
-    const all = await loadCorrections();
-    all[Core.correctionKey(detectPortal(), keyInfo.label || keyInfo.combined, type)] = { value, type, updatedAt: Date.now() };
-    const entries = Object.entries(all).sort((a,b)=>(b[1].updatedAt||0)-(a[1].updatedAt||0)).slice(0,200);
+    const profileValue = String(el.dataset.sarathiProfileValue || "").slice(0, 500);
+    correctionCache[Core.correctionKey(detectPortal(), keyInfo.label || keyInfo.combined, type, correctionScope)] = { value, type, profileValue, updatedAt: Date.now() };
+    const entries = Object.entries(correctionCache).sort((a,b)=>(b[1].updatedAt||0)-(a[1].updatedAt||0)).slice(0,200);
     correctionCache = Object.fromEntries(entries);
-    try { await chrome.storage.local.set({ sarathi_corrections_v1: correctionCache }); } catch { }
+    try { await chrome.storage.local.set({ sarathi_corrections_v2: correctionCache }); } catch { }
   }
-  document.addEventListener("change", (ev) => { if (ev.isTrusted !== false) rememberCorrection(ev.target); }, true);
+  document.addEventListener("change", (ev) => { if (ev.isTrusted === true) rememberCorrection(ev.target); }, true);
 
   function readBackValue(el) {
     if (!el) return "";
@@ -333,7 +357,7 @@
 
     const summary = document.createElement("div");
     summary.className = "sarathi-review-summary";
-    summary.textContent = `${filledEls.length} filled · ${aiEls.length} by AI · ${needsReview.length} to check · ${needsUser.length} need you`;
+    summary.textContent = `${filledEls.length + aiEls.length} filled (${filledEls.length} standard · ${aiEls.length} by AI) · ${needsReview.length} to check · ${needsUser.length} need you`;
     panel.appendChild(summary);
 
     if (needsReview.length > 0 || needsUser.length > 0) {
@@ -729,8 +753,8 @@
   async function setFieldValue(el, value, aliases) {
     if (!el) return false;
     await loadCorrections();
-    const corrected = correctionFor(el);
-    if (corrected) { value = corrected; aliases = [corrected]; }
+    const applied = applyCorrection(el, value);
+    if (applied.fromCorrection) { value = applied.value; aliases = [applied.value]; }
     const tag = el.tagName;
     const role = el.getAttribute("role") || "";
     const isCustom = tag === "BUTTON" || role === "combobox" || role === "listbox" ||
@@ -744,11 +768,12 @@
     else if (tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable) ok = setNativeValue(el, value);
     if (!ok) return false;
     if (readBackMatches(el, expected)) return true;
-    // Portal reformatted or rejected the value: retry once the other way.
-    const retryOk = isCustom && (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA")
-      ? setNativeValue(el, value)
-      : setNativeValue(el, Array.isArray(expected) ? expected[0] : expected);
-    if (retryOk && readBackMatches(el, expected)) return true;
+    // Portal reformatted or rejected the value. Custom widgets get one
+    // alternate retry; plain inputs already had the native setter, so a
+    // repeat would be dead code.
+    if (isCustom && (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA")) {
+      if (setNativeValue(el, value) && readBackMatches(el, expected)) return true;
+    }
     markNeedsReview(el, "The portal changed this value after filling. Check it before you submit.", readBackValue(el) || String(Array.isArray(expected) ? expected[0] : expected || ""));
     return false;
   }
@@ -887,8 +912,10 @@
     if (isEmpty) return false;
     if (!["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName) && !element.isContentEditable) return false;
     try {
-      const corrected = correctionFor(element);
-      if (corrected && typeof value === "string") value = corrected;
+      if (typeof value === "string") {
+        element.dataset.sarathiProfileValue = value.slice(0, 500);
+        value = applyCorrection(element, value).value;
+      }
       // ── Semantic Type Safety & Browser Autofill Guards ──
       if (typeof value === "string") {
         const keyInfo = extractFieldKey(element);
@@ -2379,20 +2406,24 @@ function mountFloatingWidget() {
       pill.classList.add("minimized");
     }
 
+    const saarathiIconUrl = (() => { try { return chrome.runtime.getURL("icons/icon48.png"); } catch { return ""; } })();
+    const saarathiIcon = saarathiIconUrl ? `<img class="sarathi-logo-icon" src="${saarathiIconUrl}" alt="" aria-hidden="true">` : "";
+    pill.setAttribute("role", "toolbar");
+    pill.setAttribute("aria-label", "Saarathi autofill");
     pill.innerHTML = `
-      <div class="sarathi-drag-handle" title="Drag to reposition">⋮⋮</div>
+      <div class="sarathi-drag-handle" title="Drag to reposition" aria-hidden="true">⋮⋮</div>
       <div class="sarathi-pill-content">
-        <span class="sarathi-pulse-indicator" title="Active on application form"></span>
-        <button type="button" class="sarathi-pill-btn sarathi-pill-unified" id="sarathi-quick-fill" title="1-Click Auto-Fill Application with AI">
-          <span class="bolt"></span>
+        ${saarathiIcon}
+        <button type="button" class="sarathi-pill-btn sarathi-pill-unified" id="sarathi-quick-fill" title="Saarathi auto-fill application" aria-label="Saarathi auto-fill application">
+          <span class="bolt" aria-hidden="true"></span>
         </button>
-        <button type="button" class="sarathi-pill-btn sarathi-pill-remember" id="sarathi-remember-btn" title="Snapshot and save filled answers to learned memory">
-          <span class="bolt"></span>
+        <button type="button" class="sarathi-pill-btn sarathi-pill-remember" id="sarathi-remember-btn" title="Snapshot and save filled answers to learned memory" aria-label="Save filled answers to Saarathi memory">
+          <span class="bolt" aria-hidden="true"></span>
         </button>
-        <button type="button" class="sarathi-pill-action sarathi-pill-minimize" id="sarathi-minimize-pill" title="Collapse to edge orb">—</button>
-        <button type="button" class="sarathi-pill-action sarathi-pill-close" id="sarathi-close-pill" title="Dismiss">✕</button>
+        <button type="button" class="sarathi-pill-action sarathi-pill-minimize" id="sarathi-minimize-pill" title="Collapse Saarathi autofill" aria-label="Collapse Saarathi autofill">—</button>
+        <button type="button" class="sarathi-pill-action sarathi-pill-close" id="sarathi-close-pill" title="Dismiss Saarathi autofill" aria-label="Dismiss Saarathi autofill">✕</button>
       </div>
-      <div class="sarathi-minimized-icon" title="Click to expand Auto-Fill"></div>
+      <button type="button" class="sarathi-minimized-icon" title="Expand Saarathi autofill" aria-label="Expand Saarathi autofill">${saarathiIcon}</button>
     `;
 
     document.body.appendChild(pill);
@@ -3230,8 +3261,13 @@ function mountFloatingWidget() {
   function getDocumentSources(appData) {
     const extraDocs = appData?.extra_documents || {};
     const first = (...values) => values.find((v) => typeof v === "string" && v.trim()) || "";
+    const rawCv = first(appData?.cv_path);
+    const isMasterCv = /(^|\/)master_cv\.pdf($|[?#])/i.test(rawCv) || /^master_cv\.pdf$/i.test(first(appData?.cv_filename));
     return {
-      cv: first(appData?.cv_path),
+      // Removed master CV is never a fallback. Only a tailored CRM CV fills
+      // the Lebenslauf slot; missing tailored CV becomes need-you.
+      cv: isMasterCv ? "" : rawCv,
+      cvRejectedMaster: isMasterCv,
       cvFilename: first(appData?.cv_filename),
       cover: first(appData?.cover_path, appData?.cover_letter_path, appData?.cl_path),
       coverFilename: first(appData?.cover_filename),
@@ -3488,7 +3524,10 @@ function mountFloatingWidget() {
       if (!specificOrder.includes(item.intent)) { genericItems.push(item); continue; }
       if (item.el.dataset?.sarathiAttached || (item.el.files && item.el.files.length > 0)) continue;
       const spec = getDocumentSpec(item.intent, sources);
-      if (!spec) continue;
+      if (!spec) {
+        if (item.intent === "cv") markNeedsUser(item.el, "Tailored CV for this job is missing. Master CV fallback is off, upload the tailored CV yourself.");
+        continue;
+      }
       const prior = documentAlreadyAttached(item.el, spec, attachedDocKeys, appData);
       if (prior.attached) continue;
 
@@ -3505,7 +3544,10 @@ function mountFloatingWidget() {
     }
 
     // Pass 2: generic ("Other/Additional documents" or unlabeled) fields take the remaining documents.
-    const leftoverOrder = ["cv", "cover", "degree", "references", "transcripts", "certificates"];
+    // A dedicated Lebenslauf/Anschreiben field owns its document. Never dump
+    // the CV into Andere just because the dedicated slot failed or is pending.
+    const dedicatedIntents = new Set(classified.map((c) => c.intent).filter((i) => i === "cv" || i === "cover"));
+    const leftoverOrder = ["cv", "cover", "degree", "references", "transcripts", "certificates"].filter((i) => !dedicatedIntents.has(i));
     const getLeftovers = () => {
       const seen = new Set();
       const leftovers = [];

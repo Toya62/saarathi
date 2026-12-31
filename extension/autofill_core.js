@@ -652,8 +652,9 @@
     });
   }
 
-  function correctionKey(portal, label, type) {
-    const raw = `${String(portal||"generic").toLowerCase()}|${normalizeKey(label)}|${String(type||"text").toLowerCase()}`;
+  function correctionKey(portal, label, type, userScope) {
+    if (!userScope) return "";
+    const raw = `${String(userScope)}|${String(portal||"generic").toLowerCase()}|${normalizeKey(label)}|${String(type||"text").toLowerCase()}`;
     let h = 0x811c9dc5;
     for (let i=0;i<raw.length;i++){ h ^= raw.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return `corr_${h.toString(16).padStart(8,"0")}`;

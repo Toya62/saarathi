@@ -136,7 +136,7 @@ function loadExtension(url: string, bodyHtml: string, options: LoadOptions = {})
       },
     },
     storage: {
-      local: { get: async () => options.storageData || {}, set: async (v: any) => Object.assign(options.storageData || {}, v) },
+      local: { get: async () => options.storageData || {}, set: async (v: any) => Object.assign(options.storageData || {}, v), remove: async (keys: any) => { for (const k of [].concat(keys)) delete (options.storageData || {})[k]; } },
       session: { get: async () => ({}), set: async () => undefined, remove: async () => undefined },
     },
   };
@@ -856,16 +856,70 @@ describe("portal fixture shapes — confirmed upload only", () => {
 });
 
 describe("correction learning", () => {
-  it("applies a locally stored correction for portal + label on next fill", async () => {
+  it("applies a user-scoped correction when profile value is unchanged, with badge", async () => {
     const storageData: any = {};
     const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="notice">First name</label><input id="notice" name="first_name" type="text"></div></form>`, { storageData });
     try {
       const Core = loaded.window.SarathiAutofillCore;
-      const key = Core.correctionKey("greenhouse", "First name", "text");
-      storageData.sarathi_corrections_v1 = { [key]: { value: "Corrected", type: "text", updatedAt: Date.now() } };
+      const key = Core.correctionKey("greenhouse", "First name", "text", "u_test");
+      storageData.sarathi_correction_scope = "u_test";
+      storageData.sarathi_corrections_v2 = { [key]: { value: "Corrected", type: "text", profileValue: "Test", updatedAt: Date.now() } };
       await trigger(loaded.listeners, { action: "trigger_auto_fill" });
-      expect(loaded.window.document.getElementById("notice").value).toBe("Corrected");
+      const el = loaded.window.document.getElementById("notice");
+      expect(el.value).toBe("Corrected");
+      expect(el.dataset.sarathiFromCorrection).toBe("true");
       expect(Core.isCorrectionStorable({ type: "checkbox", label: "Ich willige ein" })).toBe(false);
+    } finally { loaded.dom.window.close(); }
+  });
+  it("drops unscoped v1 corrections and never applies them", async () => {
+    const storageData: any = { sarathi_corrections_v1: { corr_x: { value: "Corrected", type: "text", updatedAt: Date.now() } } };
+    const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="notice">First name</label><input id="notice" name="first_name" type="text"></div></form>`, { storageData });
+    try {
+      await trigger(loaded.listeners, { action: "trigger_auto_fill" });
+      expect(loaded.window.document.getElementById("notice").value).toBe("Test");
+    } finally { loaded.dom.window.close(); }
+  });
+  it("updated profile wins over old correction, correction becomes amber suggestion", async () => {
+    const storageData: any = {};
+    const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="notice">First name</label><input id="notice" name="first_name" type="text"></div></form>`, { storageData });
+    try {
+      const Core = loaded.window.SarathiAutofillCore;
+      const key = Core.correctionKey("greenhouse", "First name", "text", "u_test");
+      storageData.sarathi_correction_scope = "u_test";
+      storageData.sarathi_corrections_v2 = { [key]: { value: "Corrected", type: "text", profileValue: "Oldname", updatedAt: Date.now() } };
+      await trigger(loaded.listeners, { action: "trigger_auto_fill" });
+      const el = loaded.window.document.getElementById("notice");
+      expect(el.value).toBe("Test");
+      expect(el.classList.contains("sarathi-needs-review")).toBe(true);
+      expect(el.dataset.sarathiSuggestion).toBe("Corrected");
+    } finally { loaded.dom.window.close(); }
+  });
+});
+describe("rausgegangen shape: Lebenslauf plus Andere", () => {
+  const html = `<form>
+    <div class="field"><label for="cv">Lebenslauf*</label><input id="cv" type="file" accept=".pdf"></div>
+    <div class="field"><label for="other">Andere (optional)</label><input id="other" type="file" multiple accept=".pdf"></div>
+  </form>`;
+  it("tailored CV goes to Lebenslauf, certificates to Andere", async () => {
+    const loaded = loadExtension("https://rausgegangen.example/jobs/tracking", html);
+    try {
+      await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+      expect(fileNamesById(loaded.window, "cv")).toEqual(["acme_cv.pdf"]);
+      const other = fileNamesById(loaded.window, "other");
+      expect(other).toContain("master_urkunde.pdf");
+      expect(other).not.toContain("acme_cv.pdf");
+      expect(other).not.toContain("master_cv.pdf");
+    } finally { loaded.dom.window.close(); }
+  });
+  it("removed master CV never fills Lebenslauf or Andere, slot is need-you", async () => {
+    const appData = { ...APP_DATA, is_tailored: false, cv_path: "/api/documents/download/master_cv.pdf", cv_filename: "master_cv.pdf" };
+    const loaded = loadExtension("https://rausgegangen.example/jobs/tracking", html, { appData });
+    try {
+      await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+      expect(fileNamesById(loaded.window, "cv")).toEqual([]);
+      expect(fileNamesById(loaded.window, "other")).not.toContain("master_cv.pdf");
+      expect(loaded.window.document.getElementById("cv").classList.contains("sarathi-needs-user")).toBe(true);
+      expect(loaded.window.document.body.textContent).toContain("Master CV fallback is off");
     } finally { loaded.dom.window.close(); }
   });
 });

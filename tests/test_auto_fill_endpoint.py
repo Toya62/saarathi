@@ -69,8 +69,9 @@ def test_application_lookup_empty_query(tmp_path, monkeypatch):
         data = resp.json()
         assert data["found"] is False
         assert data["is_tailored"] is False
-        assert "master_cv.pdf" in data["cv_filename"]
-        assert "master_cv.pdf" in data["cv_path"]
+        # Removed master CV is never a fallback, even if a stale file exists.
+        assert data["cv_filename"] == ""
+        assert data["cv_path"] == ""
         assert data["cover_path"] is None or data["cover_path"] == ""
         assert "extra_documents" in data
 

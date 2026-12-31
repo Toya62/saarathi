@@ -88,9 +88,9 @@
   height: 36px;
   justify-content: center;
   cursor: pointer;
-  background: linear-gradient(135deg, #38bdf8, #2563eb);
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  box-shadow: 0 4px 18px rgba(56, 189, 248, 0.5);
+  background: rgba(7, 9, 14, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
 }
 
 #sarathi-floating-pill.minimized .sarathi-pill-content {
@@ -111,6 +111,22 @@
 
 .sarathi-minimized-icon {
   display: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.sarathi-logo-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: block;
+  flex: none;
+}
+#sarathi-floating-pill.minimized .sarathi-logo-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
 }
 
 .sarathi-pill-content {

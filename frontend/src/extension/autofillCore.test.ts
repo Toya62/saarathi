@@ -309,7 +309,7 @@ describe("autofill hardening helpers", () => {
     expect(Core.valuesMatch("Germany", "Deutschland (Germany)", "select")).toBe(true);
     expect(Core.valuesMatch("2027-01-06", "06.01.2027", "date")).toBe(true);
     expect(Core.valuesMatch("4 weeks", "8 weeks", "text")).toBe(false);
-    expect(Core.correctionKey("personio", "Notice period", "text")).toBe(Core.correctionKey("personio", "Notice  period", "text"));
-    expect(Core.correctionKey("personio", "Notice period", "text")).not.toBe(Core.correctionKey("lever", "Notice period", "text"));
+    expect(Core.correctionKey("personio", "Notice period", "text", "u_test")).toBe(Core.correctionKey("personio", "Notice  period", "text", "u_test"));
+    expect(Core.correctionKey("personio", "Notice period", "text", "u_test")).not.toBe(Core.correctionKey("lever", "Notice period", "text", "u_test"));
   });
 });
