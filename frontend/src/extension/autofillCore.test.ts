@@ -280,3 +280,36 @@ describe("autofill core — phone, documents and portal adapters", () => {
     expect(Core.isLookupMatchConfident({ found: true })).toBe(true);
   });
 });
+
+describe("autofill hardening helpers", () => {
+  it("catches willige, talent-pool, storage and newsletter consent variants", () => {
+    for (const label of [
+      "Ich willige in die Verarbeitung meiner Daten ein",
+      "Aufnahme in den Talentpool",
+      "Speicherung meiner Bewerbungsdaten für 12 Monate",
+      "Newsletter abonnieren (Opt-in)",
+      "Ich bin mit der Aufbewahrung einverstanden",
+    ]) {
+      expect(Core.isRedTierField({ type: "checkbox", label }), label).toBe(true);
+      expect(Core.isCorrectionStorable({ type: "text", label }), label).toBe(false);
+    }
+  });
+  it("classifies upload signals, slots and size limits", () => {
+    expect(Core.classifyUploadSignal("acme_cv.pdf uploaded", ["acme_cv.pdf"])).toBe("success");
+    expect(Core.classifyUploadSignal("Uploading 40%", ["acme_cv.pdf"])).toBe("progress");
+    expect(Core.classifyUploadSignal("Upload failed: file too large", ["acme_cv.pdf"])).toBe("error");
+    expect(Core.classifyUploadSignal("acme_cv.pdf", ["acme_cv.pdf"])).toBe("named");
+    expect(Core.classifyDocumentSlot("Anschreiben")).toBe("cover");
+    expect(Core.documentSlotAllows("cover", "cv")).toBe(false);
+    expect(Core.documentSlotAllows("certificates", "degree")).toBe(true);
+    expect(Core.parseUploadSizeLimit("Maximum file size 5 MB")).toBe(5 * 1024 * 1024);
+    expect(Core.parseUploadSizeLimit("bis zu 2,5 MB")).toBe(Math.floor(2.5 * 1024 * 1024));
+  });
+  it("read-back matching and correction keys are stable and label-scoped", () => {
+    expect(Core.valuesMatch("Germany", "Deutschland (Germany)", "select")).toBe(true);
+    expect(Core.valuesMatch("2027-01-06", "06.01.2027", "date")).toBe(true);
+    expect(Core.valuesMatch("4 weeks", "8 weeks", "text")).toBe(false);
+    expect(Core.correctionKey("personio", "Notice period", "text")).toBe(Core.correctionKey("personio", "Notice  period", "text"));
+    expect(Core.correctionKey("personio", "Notice period", "text")).not.toBe(Core.correctionKey("lever", "Notice period", "text"));
+  });
+});

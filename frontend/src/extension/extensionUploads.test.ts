@@ -38,6 +38,7 @@ const APP_DATA = {
 };
 
 interface LoadOptions {
+  storageData?: any;
   profile?: any;
   appData?: any;
   messageHandler?: (msg: any) => any;
@@ -135,7 +136,7 @@ function loadExtension(url: string, bodyHtml: string, options: LoadOptions = {})
       },
     },
     storage: {
-      local: { get: async () => ({}), set: async () => undefined },
+      local: { get: async () => options.storageData || {}, set: async (v: any) => Object.assign(options.storageData || {}, v) },
       session: { get: async () => ({}), set: async () => undefined, remove: async () => undefined },
     },
   };
@@ -144,6 +145,17 @@ function loadExtension(url: string, bodyHtml: string, options: LoadOptions = {})
   w.eval(autofillCoreCode);
   w.eval(formEngineCode);
   w.eval(contentCode);
+  // Simulate a portal confirming uploads in the DOM (filename + uploaded).
+  w.document.addEventListener("change", (ev: any) => {
+    const el = ev.composedPath?.()[0] || ev.target;
+    if (el?.type === "file" && el.files?.length && !el.dataset.testUploadSuccess) {
+      el.dataset.testUploadSuccess = "1";
+      const note = w.document.createElement("span");
+      note.className = "sarathi-test-upload-success";
+      note.textContent = Array.from(el.files).map((f: any) => `${f.name} uploaded`).join(" ");
+      el.parentElement?.appendChild(note);
+    }
+  });
   return { dom, window: w, messages, listeners };
 }
 
@@ -798,5 +810,62 @@ describe("extension uploads — document fields get the right file", () => {
     } finally {
       loaded.dom.window.close();
     }
+  });
+});
+
+describe("portal fixture shapes — confirmed upload only", () => {
+  const fixtures: Array<[string, string, string]> = [
+    ["personio", "https://acme.jobs.personio.de/job/1/apply", `<form data-testid="application-form"><div class="field"><label for="cv">Lebenslauf</label><input id="cv" type="file" accept=".pdf,.docx"></div><div class="field"><label for="cover">Anschreiben</label><input id="cover" type="file" accept=".pdf"></div></form>`],
+    ["greenhouse", "https://boards.greenhouse.io/acme/jobs/123", `<form id="application_form"><div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file"></div><div class="field"><label for="cover">Cover Letter</label><input id="cover" type="file"></div></form>`],
+    ["lever", "https://jobs.lever.co/acme/abc/apply", `<form id="application-form"><div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file"></div><div class="field"><label for="cover">Cover letter</label><input id="cover" type="file"></div></form>`],
+    ["ashby", "https://jobs.ashbyhq.com/acme/abc/application", `<form class="_applicationForm_x"><div class="field"><label for="cv">Resume</label><input id="cv" type="file"></div><div class="field"><label for="cover">Cover Letter</label><input id="cover" type="file"></div></form>`],
+    ["smartrecruiters", "https://jobs.smartrecruiters.com/Acme/123", `<form data-testid="application-form"><div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file"></div><div class="field"><label for="cover">Cover Letter</label><input id="cover" type="file"></div></form>`],
+    ["workable", "https://apply.workable.com/acme/j/ABC/apply/", `<form data-ui="application-form"><div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file"></div><div class="field"><label for="cover">Cover Letter</label><input id="cover" type="file"></div></form>`],
+  ];
+  for (const [portal, url, html] of fixtures) {
+    it(`${portal}: CV and cover land in their own slots and confirm`, async () => {
+      const loaded = loadExtension(url, html);
+      try {
+        const res = await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+        expect(res.attachedCount).toBe(2);
+        expect(fileNamesById(loaded.window, "cv")).toEqual(["acme_cv.pdf"]);
+        expect(fileNamesById(loaded.window, "cover")).toEqual(["acme_cover.pdf"]);
+      } finally { loaded.dom.window.close(); }
+    });
+  }
+  it("unconfirmed upload is amber and not counted as uploaded", async () => {
+    const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="cv">Resume/CV</label><input id="cv" type="file"></div></form>`);
+    try {
+      const doc = loaded.window.document;
+      // Remove the harness success simulation for this case by pre-marking.
+      doc.getElementById("cv").dataset.testUploadSuccess = "1";
+      const res = await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+      expect(res.attachedCount).toBe(0);
+      expect(doc.getElementById("cv").classList.contains("sarathi-needs-review")).toBe(true);
+      expect(doc.body.textContent).toContain("has not confirmed the upload");
+    } finally { loaded.dom.window.close(); }
+  }, 10000);
+  it("oversize file is blocked before attach when portal states a limit", async () => {
+    const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="cv">Resume/CV (maximum file size 0.001 KB)</label><input id="cv" type="file"></div></form>`);
+    try {
+      const res = await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+      expect(res.attachedCount).toBe(0);
+      expect(fileNamesById(loaded.window, "cv")).toEqual([]);
+    } finally { loaded.dom.window.close(); }
+  });
+});
+
+describe("correction learning", () => {
+  it("applies a locally stored correction for portal + label on next fill", async () => {
+    const storageData: any = {};
+    const loaded = loadExtension(ATS_URL, `<form><div class="field"><label for="notice">First name</label><input id="notice" name="first_name" type="text"></div></form>`, { storageData });
+    try {
+      const Core = loaded.window.SarathiAutofillCore;
+      const key = Core.correctionKey("greenhouse", "First name", "text");
+      storageData.sarathi_corrections_v1 = { [key]: { value: "Corrected", type: "text", updatedAt: Date.now() } };
+      await trigger(loaded.listeners, { action: "trigger_auto_fill" });
+      expect(loaded.window.document.getElementById("notice").value).toBe("Corrected");
+      expect(Core.isCorrectionStorable({ type: "checkbox", label: "Ich willige ein" })).toBe(false);
+    } finally { loaded.dom.window.close(); }
   });
 });

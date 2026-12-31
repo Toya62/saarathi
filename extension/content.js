@@ -174,6 +174,59 @@
     });
   }
 
+
+  // Local correction learning: portal + label hash only as key, value stays in
+  // chrome.storage.local on this device. Never sent as telemetry, never for
+  // consent/EEO/password/file fields.
+  let correctionCache = null;
+  async function loadCorrections() {
+    if (correctionCache) return correctionCache;
+    try {
+      const res = await chrome.storage.local.get(["sarathi_corrections_v1"]);
+      correctionCache = res?.sarathi_corrections_v1 || {};
+    } catch { correctionCache = {}; }
+    return correctionCache;
+  }
+  function correctionFor(el) {
+    if (!Core?.correctionKey || !correctionCache) return "";
+    const keyInfo = extractFieldKey(el);
+    const field = { type: (el.getAttribute?.("type") || el.tagName || "").toLowerCase(), label: keyInfo.label, combined: keyInfo.combined };
+    if (Core.isCorrectionStorable && !Core.isCorrectionStorable(field)) return "";
+    const entry = correctionCache[Core.correctionKey(detectPortal(), keyInfo.label || keyInfo.combined, field.type)];
+    return entry?.value ? String(entry.value) : "";
+  }
+  async function rememberCorrection(el) {
+    if (!Core?.correctionKey || !el?.dataset?.sarathiFilled) return;
+    const keyInfo = extractFieldKey(el);
+    const type = (el.getAttribute?.("type") || el.tagName || "").toLowerCase();
+    const field = { type, label: keyInfo.label, combined: keyInfo.combined };
+    if (Core.isCorrectionStorable && !Core.isCorrectionStorable(field)) return;
+    const value = String(el.value || "").trim().slice(0, 500);
+    if (!value) return;
+    const all = await loadCorrections();
+    all[Core.correctionKey(detectPortal(), keyInfo.label || keyInfo.combined, type)] = { value, type, updatedAt: Date.now() };
+    const entries = Object.entries(all).sort((a,b)=>(b[1].updatedAt||0)-(a[1].updatedAt||0)).slice(0,200);
+    correctionCache = Object.fromEntries(entries);
+    try { await chrome.storage.local.set({ sarathi_corrections_v1: correctionCache }); } catch { }
+  }
+  document.addEventListener("change", (ev) => { if (ev.isTrusted !== false) rememberCorrection(ev.target); }, true);
+
+  function readBackValue(el) {
+    if (!el) return "";
+    if (el.tagName === "SELECT") {
+      const opt = el.options?.[el.selectedIndex];
+      return String(opt?.textContent || el.value || "").trim();
+    }
+    if (el.isContentEditable) return String(el.textContent || "").trim();
+    if (el.value !== undefined) return String(el.value || "").trim();
+    return String(el.textContent || "").trim();
+  }
+  function readBackMatches(el, expected) {
+    if (!Core?.valuesMatch) return Boolean(readBackValue(el));
+    const type = (el.getAttribute?.("type") || el.tagName || "").toLowerCase();
+    return Core.valuesMatch(expected, readBackValue(el), type);
+  }
+
   function findFieldElement(fieldId) {
     const raw = String(fieldId || "");
     if (!raw) return null;
@@ -675,18 +728,28 @@
 
   async function setFieldValue(el, value, aliases) {
     if (!el) return false;
+    await loadCorrections();
+    const corrected = correctionFor(el);
+    if (corrected) { value = corrected; aliases = [corrected]; }
     const tag = el.tagName;
     const role = el.getAttribute("role") || "";
     const isCustom = tag === "BUTTON" || role === "combobox" || role === "listbox" ||
       el.classList.contains("select") || Boolean(el.closest(".select__container, [class*='select-container'], .sapMSlt"));
+    const expected = aliases || value;
+    let ok = false;
     if (isCustom) {
-      const ok = await handleCustomDropdown(el, aliases || value);
-      if (ok) return true;
-      if (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA") return setNativeValue(el, value);
-      return false;
-    }
-    if (tag === "SELECT") return setNativeValue(el, aliases || value);
-    if (tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable) return setNativeValue(el, value);
+      ok = await handleCustomDropdown(el, aliases || value);
+      if (!ok && (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA")) ok = setNativeValue(el, value);
+    } else if (tag === "SELECT") ok = setNativeValue(el, aliases || value);
+    else if (tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable) ok = setNativeValue(el, value);
+    if (!ok) return false;
+    if (readBackMatches(el, expected)) return true;
+    // Portal reformatted or rejected the value: retry once the other way.
+    const retryOk = isCustom && (tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA")
+      ? setNativeValue(el, value)
+      : setNativeValue(el, Array.isArray(expected) ? expected[0] : expected);
+    if (retryOk && readBackMatches(el, expected)) return true;
+    markNeedsReview(el, "The portal changed this value after filling. Check it before you submit.", readBackValue(el) || String(Array.isArray(expected) ? expected[0] : expected || ""));
     return false;
   }
 
@@ -824,6 +887,8 @@
     if (isEmpty) return false;
     if (!["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName) && !element.isContentEditable) return false;
     try {
+      const corrected = correctionFor(element);
+      if (corrected && typeof value === "string") value = corrected;
       // ── Semantic Type Safety & Browser Autofill Guards ──
       if (typeof value === "string") {
         const keyInfo = extractFieldKey(element);
@@ -936,6 +1001,10 @@
         element.dispatchEvent(new Event("blur", { bubbles: true }));
       }
 
+      if (!readBackMatches(element, value)) {
+        markNeedsReview(element, "The portal changed this value after filling. Check it before you submit.", readBackValue(element));
+        return false;
+      }
       markUndoApplied(element);
       element.classList.add("sarathi-auto-filled");
       element.dataset.sarathiFilled = "true";
@@ -1352,8 +1421,8 @@
 
       // Fire only the standard input/change events. A synthetic drop event on the
       // parent zone made forms with both change and drop handlers upload twice.
-      fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-      fileInput.dispatchEvent(new Event("input", { bubbles: true }));
+      fileInput.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+      fileInput.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
 
       // Verify the live input received exactly the expected filenames.
       if (!fileInput.files || fileInput.files.length !== uniqueFiles.length) return false;
@@ -1366,6 +1435,64 @@
       return false;
     }
   }
+
+
+  function uploadContextText(fileInput) {
+    const parts = [];
+    let cur = fileInput?.parentElement; let depth = 0;
+    while (cur && cur !== document.body && depth < 5) {
+      const text = String(cur.textContent || "").replace(/\s+/g, " ").trim();
+      if (text && text.length < 2500) parts.push(text);
+      if (cur.querySelectorAll?.("input[type='file']").length > 1 && depth > 1) break;
+      cur = cur.parentElement || cur.getRootNode?.()?.host || null; depth++;
+    }
+    return parts.join(" ");
+  }
+  function uploadSizeGuard(fileInput, files) {
+    if (!Core?.parseUploadSizeLimit) return true;
+    const limit = Core.parseUploadSizeLimit(uploadContextText(fileInput));
+    if (!limit) return true;
+    const tooBig = (files || []).find((f) => Number(f?.size || 0) > limit);
+    if (!tooBig) return true;
+    markNeedsReview(fileInput, `This file is larger than the portal limit (${Math.round(limit/1024/1024*10)/10} MB). Upload a smaller file yourself.`, tooBig.name);
+    return false;
+  }
+  async function verifyUploadCompletion(fileInput, files, timeoutMs = 3000) {
+    const names = (files || []).map((f) => f?.name).filter(Boolean);
+    const started = Date.now();
+    let lastSignal = "pending";
+    while (Date.now() - started <= timeoutMs) {
+      const signal = Core?.classifyUploadSignal ? Core.classifyUploadSignal(uploadContextText(fileInput), names) : "pending";
+      lastSignal = signal;
+      if (signal === "success") return { confirmed: true, signal };
+      if (signal === "error") return { confirmed: false, signal };
+      if (Date.now() - started >= timeoutMs) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return { confirmed: false, signal: lastSignal };
+  }
+  async function attachAndVerify(fileInput, files, docKinds) {
+    const list = Array.isArray(files) ? files : [files];
+    const classified = classifyFileField(fileInput);
+    const slot = classified.intent && classified.intent !== "ignore" ? classified.intent : "unknown";
+    const kinds = Array.isArray(docKinds) ? docKinds : [docKinds];
+    const bundleInMultiSlot = fileInput.multiple === true && kinds.includes(slot);
+    if (!bundleInMultiSlot && Core?.documentSlotAllows && kinds.some((k) => k && !Core.documentSlotAllows(slot, k))) {
+      markNeedsReview(fileInput, "This upload slot asks for a different document. Check the file before you submit.", namesJoin(list));
+      return { confirmed: false, signal: "wrong_slot" };
+    }
+    if (!uploadSizeGuard(fileInput, list)) return { confirmed: false, signal: "too_large" };
+    if (!attachFileToInput(fileInput, list)) return { confirmed: false, signal: "attach_failed" };
+    const verdict = await verifyUploadCompletion(fileInput, list);
+    if (!verdict.confirmed) {
+      fileInput.dataset.sarathiUploadPending = namesJoin(list);
+      markNeedsReview(fileInput, verdict.signal === "error"
+        ? "The portal reported an upload error. Check this file before you submit."
+        : "File selected, but the portal has not confirmed the upload yet. Check it before you submit.", namesJoin(list));
+    }
+    return verdict;
+  }
+  function namesJoin(files) { return (files || []).map((f) => f?.name).filter(Boolean).join(", "); }
 
   // Detect current ATS portal or job aggregator. Uses shared rules in form_engine.js.
   function detectPortal() {
@@ -3263,14 +3390,15 @@ function mountFloatingWidget() {
     }
     const file = await getPreparedFileObj(spec.path, spec.filename, preparedFiles);
     if (!file) return { success: false, reason: "download_failed" };
-    if (attachFileToInput(fileInput, file)) {
+    const verdict = await attachAndVerify(fileInput, file, spec.intent);
+    if (verdict.confirmed) {
       markDocumentAttached(spec, attachedDocKeys);
       rememberUploadedDocument(appData, spec);
       fileInput.dataset.sarathiAttached = spec.key || spec.intent;
       fileInput.dataset.sarathiAttachedFiles = spec.filename || basenameFromPath(spec.path) || "";
-      return { success: true, key: spec.key || spec.intent, file, count: 1 };
+      return { success: true, key: spec.key || spec.intent, file, count: 1, uploadConfirmed: true };
     }
-    return { success: false, reason: "attach_failed" };
+    return { success: false, reason: verdict.signal === "error" ? "upload_error" : "upload_unconfirmed", pending: true, file };
   }
 
   async function attachDocumentBundle(fileInput, specs, attachedDocKeys, preparedFiles, appData = null) {
@@ -3294,7 +3422,8 @@ function mountFloatingWidget() {
       }
     }
     if (usable.length === 0) return { success: false, reason: "no_document" };
-    if (!attachFileToInput(fileInput, usable.map((u) => u.file))) return { success: false, reason: "attach_failed" };
+    const verdict = await attachAndVerify(fileInput, usable.map((u) => u.file), usable.map((u) => u.spec.intent));
+    if (!verdict.confirmed) return { success: false, reason: verdict.signal === "error" ? "upload_error" : "upload_unconfirmed", pending: true, files: usable.map((u) => u.file) };
     usable.forEach((u) => {
       markDocumentAttached(u.spec, attachedDocKeys);
       rememberUploadedDocument(appData, u.spec);
@@ -3603,6 +3732,7 @@ function mountFloatingWidget() {
     }
 
     beginFillRun();
+    await loadCorrections();
     const pageIdentity = getPageIdentity(true);
 
     const nameParts = rawName.split(/\s+/);
@@ -4450,6 +4580,7 @@ function mountFloatingWidget() {
 
     if (!presetFields) {
       beginFillRun();
+      await loadCorrections();
       showToast(`⏳ AI inspecting and resolving ${fields.length} form fields...`, "info");
     }
 
@@ -4694,7 +4825,7 @@ function mountFloatingWidget() {
       };
     }
     if (!presetFields) {
-      showToast(`AI Auto-Fill Complete: ${filledCount} fields populated, ${attachedCount} documents attached!`, "success");
+      showToast(`AI Auto-Fill Complete: ${filledCount} fields populated, ${attachedCount} documents confirmed uploaded!`, "success");
     }
     return {
       success: true,

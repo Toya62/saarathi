@@ -104,6 +104,17 @@ function loadExtension(url: string, bodyHtml: string, options: LoadOptions = {})
   w.eval(autofillCoreCode);
   w.eval(formEngineCode);
   w.eval(contentCode);
+  // Simulate a portal confirming uploads in the DOM (filename + uploaded).
+  w.document.addEventListener("change", (ev: any) => {
+    const el = ev.composedPath?.()[0] || ev.target;
+    if (el?.type === "file" && el.files?.length && !el.dataset.testUploadSuccess) {
+      el.dataset.testUploadSuccess = "1";
+      const note = w.document.createElement("span");
+      note.className = "sarathi-test-upload-success";
+      note.textContent = Array.from(el.files).map((f: any) => `${f.name} uploaded`).join(" ");
+      el.parentElement?.appendChild(note);
+    }
+  });
   return { dom, window: w, messages, listeners };
 }
 
