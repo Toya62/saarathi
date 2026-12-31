@@ -724,7 +724,7 @@ describe("v1.5.2 roadmap features — Personio matcher, Workday step banner, Gen
     try {
       const doc = loaded.window.document;
       doc.getElementById("wd-next")!.addEventListener("click", () => { nextClicked += 1; });
-      doc.getElementById("wd-submit")!.addEventListener("click", (e) => { e.preventDefault(); submitClicked += 1; });
+      doc.getElementById("wd-submit")!.addEventListener("click", (e: Event) => { e.preventDefault(); submitClicked += 1; });
 
       await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "full" });
       expect(nextClicked).toBe(0);
