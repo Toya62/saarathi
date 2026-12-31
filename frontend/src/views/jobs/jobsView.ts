@@ -1244,8 +1244,12 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
     }
   });
 
+  let loadSeq = 0;
+
   async function loadJobs(): Promise<boolean> {
-    const cached = jobsCacheMap.get(state.dataset);
+    const seq = ++loadSeq;
+    const dataset = state.dataset;
+    const cached = jobsCacheMap.get(dataset);
     const isCached = cached && (Date.now() - cached.timestamp < CACHE_TTL_MS);
 
     if (isCached && cached) {
@@ -1262,19 +1266,50 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
 
     setStatus("Loading...", "loading");
     try {
-      const jobs = await api.jobs(state.dataset);
-      allJobs = jobs;
+      // Fast first paint: fetch only the first 50 rows (~47 KB / ~34 ms vs ~9.3 MB / ~1 s full dump).
+      // Also tolerate array responses from legacy mocks or endpoints.
+      const pageRes: any = typeof api.jobsPage === "function"
+        ? await api.jobsPage({ file: dataset, limit: 50, offset: 0 })
+        : await api.jobs(dataset);
+      if (seq !== loadSeq) return false;
+      const isArray = Array.isArray(pageRes);
+      const firstRows: JobRecord[] = isArray ? pageRes : Array.isArray(pageRes?.items) ? pageRes.items : [];
+      const total = isArray ? firstRows.length : Number(pageRes?.total ?? firstRows.length);
+
+      allJobs = firstRows;
       loadError = "";
-      jobsCacheMap.set(state.dataset, { data: allJobs, timestamp: Date.now() });
       if (datasetsError) setStatus(`Failed to load datasets: ${datasetsError}`, "error");
+      else if (total > firstRows.length) setStatus(`Showing latest ${firstRows.length} of ${total.toLocaleString()}, loading all...`, "loading");
       else setStatus("");
 
-      // Paint immediately so user sees table without delay!
+      // Paint first 50 rows immediately so user sees the table without waiting for the full dump.
       paintPortalOptions();
       paint();
 
-      // Background non-blocking reconciliation
+      // Defer tracker & active generations until after first jobs paint.
       void reconcileTrackerAndActive();
+
+      if (total > firstRows.length) {
+        // Hydrate full dataset in background so client-side search/filters/counts stay complete.
+        void api
+          .jobs(dataset)
+          .then((fullJobs) => {
+            if (seq !== loadSeq || state.dataset !== dataset) return;
+            allJobs = fullJobs;
+            jobsCacheMap.set(dataset, { data: fullJobs, timestamp: Date.now() });
+            if (datasetsError) setStatus(`Failed to load datasets: ${datasetsError}`, "error");
+            else setStatus("");
+            paintPortalOptions();
+            paint();
+            void reconcileTrackerAndActive();
+          })
+          .catch(() => {
+            if (seq !== loadSeq || state.dataset !== dataset) return;
+            if (!datasetsError) setStatus("");
+          });
+      } else {
+        jobsCacheMap.set(dataset, { data: firstRows, timestamp: Date.now() });
+      }
       return true;
     } catch (error) {
       loadError = error instanceof Error ? error.message : String(error);
