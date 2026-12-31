@@ -1366,7 +1366,8 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
 
       if (total > firstRows.length) {
         // Hydrate full dataset in background so client-side search/filters/counts stay complete.
-        void api
+        // Defer past first paint/idle so the 9MB dump never competes with rendering.
+        const hydrateFull = () => void api
           .jobs(dataset)
           .then((fullJobs) => {
             if (seq !== loadSeq || state.dataset !== dataset) return;
@@ -1383,6 +1384,8 @@ export async function mountJobsView(root: HTMLElement, initial: JobsUrlState): P
             if (seq !== loadSeq || state.dataset !== dataset) return;
             if (!datasetsError) setStatus("");
           });
+        if ("requestIdleCallback" in window) (window as any).requestIdleCallback(hydrateFull,{timeout:2500});
+        else setTimeout(hydrateFull,1200);
       } else {
         jobsCacheMap.set(dataset, { data: firstRows, timestamp: Date.now() });
         writeJobsSwrCache(dataset, firstRows);

@@ -346,6 +346,7 @@ describe("jobsView Astryx token bar contract", () => {
     const fullPromise = new Promise<any[]>((res) => { resolveFull = res; });
     (client.api as any).jobsPage = vi.fn().mockResolvedValue({ total: 2, limit: 50, offset: 0, items: [firstJob] });
     vi.mocked(client.api.jobs).mockReturnValueOnce(fullPromise as any);
+    (window as any).requestIdleCallback = (cb: any) => { cb({ didTimeout: false, timeRemaining: () => 50 }); return 1; };
 
     await mountJobsView(root, { ...DEFAULT_STATE, date: "all" });
 

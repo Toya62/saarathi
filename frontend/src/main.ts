@@ -19,7 +19,7 @@ import { mountAppShell, canonicalView, type AppViewMode } from "./ui/shell";
 import { createCommandPalette } from "./ui/commandPalette";
 import { initAuthHeader, openAuthModal } from "./views/common/authModal";
 import { showToast } from "./ui/toast";
-import { openWelcomeModal } from "./views/common/welcomeModal";
+import { openWelcomeModal, shouldShowWelcome } from "./views/common/welcomeModal";
 import { openExtensionInstallModal } from "./views/common/extensionInstallModal";
 
 initTheme();
@@ -193,8 +193,7 @@ initAuthHeader(
         const isAdmin = Boolean(meResp.user.is_admin || meResp.user.role === "admin" || meResp.user.id === 1);
         shell.setAdmin(isAdmin);
         if (meResp.user.email) {
-          const welcomeKey = `kjc_welcomed_${meResp.user.id}`;
-          if (hasVerifiedParam || !localStorage.getItem(welcomeKey)) {
+          if (hasVerifiedParam || shouldShowWelcome(meResp.user.id)) {
             openWelcomeModal(meResp.user);
           }
         }
