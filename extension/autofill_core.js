@@ -389,10 +389,14 @@
   // umlaut endings (Datenschutzerklärung, bestätige, wahrheitsgemäß) are caught.
   const CONSENT_RE = new RegExp(
     [
-      "\\b(?:acknowledge(?:ment)?|confirm(?:ation)?|privacy|terms|conditions?|consent|declaration|accurate|certify|signature|agree(?:ment)?|einverstanden|unterschrift|gelesen|akzeptier\\w*|best(?:ä|ae)tig\\w*|richtigkeit|einwilligung|zustimm\\w*)\\b",
+      "\\b(?:acknowledge(?:ment)?|confirm(?:ation)?|privacy|terms|conditions?|consent|declaration|accurate|certify|signature|agree(?:ment)?|einverstanden|unterschrift|gelesen|akzeptier\\w*|best(?:ä|ae)tig\\w*|richtigkeit|einwilligung|zustimm\\w*|willig\\w*|newsletter)\\b",
       "wahrheitsgem(?:äß|aess)",
       "datenschutz",
       "datenverarbeitung",
+      "talent[\\s-]*pool",
+      "\\bopt[\\s-]*in\\b",
+      "speicher(?:ung|n)?",
+      "aufbewahr(?:ung|en)?",
       "\\bagb\\b",
       "\\bgesch(?:ä|ae)ftsbedingungen\\b",
       "\\bstimme\\b[\\s\\S]{0,80}\\bzu\\b",

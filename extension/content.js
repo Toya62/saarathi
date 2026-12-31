@@ -1263,7 +1263,7 @@
       const keyInfo = extractFieldKey(chk);
       const isConsent = Core && typeof Core.isConsentCheckbox === "function"
         ? Core.isConsentCheckbox(keyInfo)
-        : /(acknowledge|confirm|privacy|policy|datenschutz|datenverarbeitung|terms|consent|einverstanden|akzeptier|best(?:ä|ae)tig|richtigkeit|einwilligung|zustimm|unterschrift|wahrheitsgem|gelesen|agb)/i.test(keyInfo.combined || "");
+        : /(acknowledge|confirm|privacy|policy|datenschutz|datenverarbeitung|terms|consent|einverstanden|akzeptier|best(?:ä|ae)tig|richtigkeit|einwilligung|zustimm|willig|talent[\s-]*pool|newsletter|opt[\s-]*in|speicher|aufbewahr|unterschrift|wahrheitsgem|gelesen|agb)/i.test(keyInfo.combined || "");
       if (isConsent) {
         markNeedsUser(chk, "Legal or consent statement. Read it and tick it yourself.");
       }
@@ -3980,7 +3980,7 @@ function mountFloatingWidget() {
     try {
       const adapter = Core && typeof Core.getPortalAdapter === "function" ? Core.getPortalAdapter(pageIdentity.portal) : null;
       if (adapter && adapter.multiStep) {
-        noteReview("Multi-step form", "This portal has more than one step. Fill and review each step yourself. Sarathi never clicks Next or Submit.");
+        noteReview("Multi-step form", "This portal has more than one step. Fill and review each step yourself. Saarathi never clicks Next or Submit.");
       }
     } catch { }
     renderReviewPanel({ identity: pageIdentity });
@@ -4668,7 +4668,7 @@ function mountFloatingWidget() {
       try {
         const adapter = Core && typeof Core.getPortalAdapter === "function" ? Core.getPortalAdapter(pageIdentity.portal) : null;
         if (adapter && adapter.multiStep) {
-          noteReview("Multi-step form", "This portal has more than one step. Fill and review each step yourself. Sarathi never clicks Next or Submit.");
+          noteReview("Multi-step form", "This portal has more than one step. Fill and review each step yourself. Saarathi never clicks Next or Submit.");
         }
       } catch { }
       renderReviewPanel({ identity: pageIdentity });

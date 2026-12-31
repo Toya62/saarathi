@@ -24,8 +24,8 @@ logger = get_logger(__name__)
 AGENTS_MD_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "AGENTS.md")
 
 _RED_TIER_CONSENT_RE = re.compile(
-    r"(?:\b(?:acknowledge(?:ment)?|confirm(?:ation)?|privacy|terms|conditions?|consent|declaration|accurate|certify|signature|agree(?:ment)?|einverstanden|unterschrift|gelesen|akzeptier\w*|best(?:ä|ae)tig\w*|richtigkeit|einwilligung|zustimm\w*)\b"
-    r"|wahrheitsgem(?:äß|aess)|datenschutz|datenverarbeitung|\bagb\b|\bgesch(?:ä|ae)ftsbedingungen\b|\bstimme\b[\s\S]{0,80}\bzu\b)",
+    r"(?:\b(?:acknowledge(?:ment)?|confirm(?:ation)?|privacy|terms|conditions?|consent|declaration|accurate|certify|signature|agree(?:ment)?|einverstanden|unterschrift|gelesen|akzeptier\w*|best(?:ä|ae)tig\w*|richtigkeit|einwilligung|zustimm\w*|willig\w*|newsletter)\b"
+    r"|wahrheitsgem(?:äß|aess)|datenschutz|datenverarbeitung|talent[\s-]*pool|\bopt[\s-]*in\b|speicher(?:ung|n)?|aufbewahr(?:ung|en)?|\bagb\b|\bgesch(?:ä|ae)ftsbedingungen\b|\bstimme\b[\s\S]{0,80}\bzu\b)",
     re.I,
 )
 _RED_TIER_SENSITIVE_RE = re.compile(
@@ -53,6 +53,7 @@ def _is_red_tier_field(f_desc: dict, combined_ident: str) -> bool:
         or any(k in text.lower() for k in (
             "consent", "legal", "declaration", "acknowledg", "signature", "unterschrift",
             "datenschutz", "einwilligung", "akzeptier", "agb", "bedingungen", "bestätig", "bestae",
+            "willig", "talent", "newsletter", "opt-in", "opt in", "speicher", "aufbewahr",
         ))
     ):
         return True
