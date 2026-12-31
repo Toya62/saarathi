@@ -2414,12 +2414,8 @@ function mountFloatingWidget() {
       <div class="sarathi-drag-handle" title="Drag to reposition" aria-hidden="true">⋮⋮</div>
       <div class="sarathi-pill-content">
         ${saarathiIcon}
-        <button type="button" class="sarathi-pill-btn sarathi-pill-unified" id="sarathi-quick-fill" title="Saarathi auto-fill application" aria-label="Saarathi auto-fill application">
-          <span class="bolt" aria-hidden="true"></span>
-        </button>
-        <button type="button" class="sarathi-pill-btn sarathi-pill-remember" id="sarathi-remember-btn" title="Snapshot and save filled answers to learned memory" aria-label="Save filled answers to Saarathi memory">
-          <span class="bolt" aria-hidden="true"></span>
-        </button>
+        <button type="button" class="sarathi-pill-btn sarathi-pill-unified" id="sarathi-quick-fill" title="Saarathi auto-fill application" aria-label="Saarathi auto-fill application">Fill</button>
+        <button type="button" class="sarathi-pill-btn sarathi-pill-remember" id="sarathi-remember-btn" title="Snapshot and save filled answers to learned memory" aria-label="Save filled answers to Saarathi memory">Save</button>
         <button type="button" class="sarathi-pill-action sarathi-pill-minimize" id="sarathi-minimize-pill" title="Collapse Saarathi autofill" aria-label="Collapse Saarathi autofill">—</button>
         <button type="button" class="sarathi-pill-action sarathi-pill-close" id="sarathi-close-pill" title="Dismiss Saarathi autofill" aria-label="Dismiss Saarathi autofill">✕</button>
       </div>
