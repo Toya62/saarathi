@@ -250,12 +250,12 @@ describe("Gmail review panel", () => {
     expect(root.querySelectorAll('button[data-action="confirm"]:disabled')).toHaveLength(1);
     expect(mocks.gmail.confirm).not.toHaveBeenCalled();
 
-    // Health details stay visible.
-    const health = root.querySelector("#kjc-gmail-health")?.textContent || "";
-    expect(health).toContain("Connected as job-test@example.com");
-    expect(health).toContain("Push updates are on");
-    expect(health).toContain("Checks at least every 30 minutes");
-    expect(health).toContain("3 messages");
+    // Healthy state is summarized in one compact header line (no orphan 5+1 grid).
+    expect(root.querySelector<HTMLElement>("#kjc-gmail-health")?.hidden).toBe(true);
+    const statusText = root.querySelector("#kjc-gmail-status-text")?.textContent || "";
+    expect(statusText).toContain("Connected as job-test@example.com");
+    expect(statusText).toContain("Checks every 30 min");
+    expect(statusText).toContain("4 to review");
   });
 
   it("changes the matched application and confirms with the chosen application id (real click)", async () => {
@@ -281,7 +281,7 @@ describe("Gmail review panel", () => {
       expect(onRecordsChanged).toHaveBeenCalledTimes(1);
     });
     await vi.waitFor(() => {
-      expect(root.querySelector(".kjc-gmail-state--empty")?.textContent).toContain("No messages need review");
+      expect(root.querySelector<HTMLElement>("#kjc-email-review-list")?.hidden).toBe(true);
     });
     expect(root.querySelector("#kjc-gmail-notice")?.textContent).toContain("marked as Interview");
     expect(mocks.gmail.reviews).toHaveBeenCalledTimes(2);
@@ -313,7 +313,7 @@ describe("Gmail review panel", () => {
 
     confirmBtn.click();
     await vi.waitFor(() => expect(mocks.gmail.confirm).toHaveBeenCalledWith(2, 10));
-    await vi.waitFor(() => expect(root.querySelector(".kjc-gmail-state--empty")).not.toBeNull());
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>("#kjc-email-review-list")?.hidden).toBe(true));
     expect(root.querySelector("#kjc-gmail-notice")?.textContent).toContain("marked as Rejected");
   });
 
@@ -328,7 +328,7 @@ describe("Gmail review panel", () => {
     dismissBtn.click();
     await vi.waitFor(() => expect(mocks.gmail.dismiss).toHaveBeenCalledWith(3));
     await vi.waitFor(() => {
-      expect(root.querySelector(".kjc-gmail-state--empty")?.textContent).toContain("No messages need review");
+      expect(root.querySelector<HTMLElement>("#kjc-email-review-list")?.hidden).toBe(true);
     });
     expect(root.querySelector("#kjc-gmail-notice")?.textContent).toContain("will not appear in the review queue again");
     expect(mocks.gmail.confirm).not.toHaveBeenCalled();
@@ -350,14 +350,24 @@ describe("Gmail review panel", () => {
     expect(root.querySelector("#kjc-gmail-notice")?.textContent).not.toContain("Could not load");
   });
 
-  it("shows an empty state and still explains that nothing changes without Confirm", async () => {
+  it("hides the empty review queue box when 0 messages need review and keeps watch_not_configured calm", async () => {
+    mocks.gmail.status.mockResolvedValue({
+      ...CONNECTED_STATUS,
+      sync_health: "error",
+      sync_health_reason: "Gmail push notifications are not configured. Saarathi checks every 30 minutes.",
+      last_error_code: "watch_not_configured",
+      watch: { status: "not_configured", active: false, error: "Gmail push notifications are not configured.", topic_configured: false },
+      pending_review_count: 0,
+    });
     mocks.gmail.reviews.mockResolvedValue({ items: [], applications: APPLICATIONS, pending_count: 0 });
     mountGmailReviewPanel(root, onRecordsChanged);
     await vi.waitFor(() => {
-      expect(root.querySelector(".kjc-gmail-state--empty")?.textContent).toContain("No messages need review");
+      expect(root.querySelector(".kjc-gmail-bar")?.getAttribute("data-state")).toBe("connected");
     });
-    expect(root.querySelector(".kjc-gmail-state--empty")?.textContent).toContain("never changes an application on its own");
-    expect(root.querySelector(".kjc-gmail-reviews-count")?.textContent).toBe("0");
+    expect(root.querySelector<HTMLElement>("#kjc-gmail-health")?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>("#kjc-email-review-list")?.hidden).toBe(true);
+    expect(root.querySelector("#kjc-gmail-status-text")?.textContent).toContain("Checks every 30 min");
+    expect(root.querySelector("#kjc-gmail-status-text")?.textContent).toContain("0 to review");
     expect(root.querySelectorAll(".kjc-gmail-review")).toHaveLength(0);
   });
 
