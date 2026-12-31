@@ -777,11 +777,21 @@ export async function mountScraperView(root: HTMLElement): Promise<void> {
             const errorText = shortRunError(run.error_message) || (status === "failed" ? "The run failed." : "");
             const hasLongQueries = Boolean(run.queries && run.queries.length > 90);
             const queryId = `kjs-run-queries-${escapeHtml(String(run.id))}`;
+            const portalStatsHtml =
+              run.portal_stats.length > 0
+                ? `<div class="kjs-run-portal-stats">${run.portal_stats
+                    .map(
+                      (stat) =>
+                        `<span class="kjs-run-portal-chip">${escapeHtml(stat.portal)}: ${stat.found.toLocaleString()} found, ${stat.new.toLocaleString()} new, ${stat.skipped.toLocaleString()} skipped</span>`
+                    )
+                    .join("")}</div>`
+                : "";
             return `
               <article class="kjs-activity-item">
                 <div class="kjs-run-main">
                   <div class="kjs-activity-title">${escapeHtml(portal)} <span class="kjs-run-lookback">· ${escapeHtml(String(run.days))}d lookback</span></div>
                   <div class="kjs-activity-meta">${escapeHtml(whenText)}</div>
+                  ${portalStatsHtml}
                   ${
                     run.queries
                       ? `<div class="kjs-run-queries" id="${queryId}">Queries: ${escapeHtml(run.queries)}</div>${

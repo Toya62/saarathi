@@ -552,4 +552,57 @@ describe("scraperView", () => {
     expect(toggleBtn?.getAttribute("aria-expanded")).toBe("false");
     expect(toggleBtn?.textContent).toBe("Show all");
   });
+
+  it("renders per-portal breakdown chips in Run History cards when portal_stats is present", async () => {
+    localStorage.setItem("karriere_auth_token", "fake_candidate_token");
+    setupFetch({ tier: "pro", role: "candidate", userId: 2 });
+    const origFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/scraper/runs")) {
+        return jsonResponse({
+          runs: [
+            {
+              id: 101,
+              portal: "all",
+              days: 1,
+              queries: "Engineer",
+              status: "completed",
+              started_at: "2026-12-30T08:00:00Z",
+              completed_at: "2026-12-30T08:03:00Z",
+              jobs_scraped: 23,
+              jobs_matched: 9,
+              error_message: "",
+              portal_stats: [
+                { portal: "LinkedIn", found: 14, new: 6, skipped: 8 },
+                { portal: "Indeed", found: 9, new: 3, skipped: 6 },
+              ],
+            },
+            {
+              id: 102,
+              portal: "linkedin",
+              days: 1,
+              queries: "Engineer",
+              status: "completed",
+              started_at: "2026-12-29T08:00:00Z",
+              completed_at: "2026-12-29T08:02:00Z",
+              jobs_scraped: 5,
+              jobs_matched: 2,
+              error_message: "",
+              portal_stats: [],
+            },
+          ],
+        });
+      }
+      return origFetch(input, init);
+    });
+
+    await mountScraperView(root);
+
+    const chips = Array.from(root.querySelectorAll<HTMLElement>(".kjs-run-portal-chip"));
+    expect(chips).toHaveLength(2);
+    expect(chips[0].textContent?.trim()).toBe("LinkedIn: 14 found, 6 new, 8 skipped");
+    expect(chips[1].textContent?.trim()).toBe("Indeed: 9 found, 3 new, 6 skipped");
+    expect(root.querySelectorAll(".kjs-run-portal-stats")).toHaveLength(1);
+  });
 });
