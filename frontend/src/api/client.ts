@@ -250,6 +250,11 @@ export const api = {
     verdict?: string;
     min_score?: number;
     run_id?: number;
+    q?: string;
+    location?: string;
+    date?: string;
+    sort?: string;
+    slim?: boolean;
     limit: number;
     offset: number;
   }) =>
