@@ -944,3 +944,64 @@ describe("German taxonomy fields", () => {
     } finally { loaded.dom.window.close(); }
   });
 });
+
+describe("Personio upload confirmation detector (v1.5.2)", () => {
+  it("confirms upload when Personio renders trash-can button with aria-label='Datei entfernen'", async () => {
+    const loaded = loadExtension(
+      "https://acme.jobs.personio.de/job/1/apply",
+      `<form data-testid="application-form"><div class="field"><label for="cv">Lebenslauf</label><input id="cv" type="file" accept=".pdf,.docx"></div></form>`
+    );
+    try {
+      const doc = loaded.window.document;
+      const cvInput = doc.getElementById("cv");
+      // Prevent default harness text confirmation; simulate Personio icon-only remove button.
+      cvInput.dataset.testUploadSuccess = "1";
+      cvInput.addEventListener("change", () => {
+        const nameEl = doc.createElement("span");
+        nameEl.textContent = "acme_cv.pdf";
+        const removeBtn = doc.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.setAttribute("aria-label", "Datei entfernen");
+        removeBtn.innerHTML = `<svg aria-hidden="true"></svg>`;
+        cvInput.parentElement?.append(nameEl, removeBtn);
+      });
+      const res = await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+      expect(res.attachedCount).toBe(1);
+      expect(cvInput.classList.contains("sarathi-needs-review")).toBe(false);
+    } finally { loaded.dom.window.close(); }
+  });
+
+  it("keeps upload unconfirmed when wrapper has aria-busy='true' or spinner even with remove button", async () => {
+    const loaded = loadExtension(
+      "https://acme.jobs.personio.de/job/1/apply",
+      `<form data-testid="application-form"><div class="field"><label for="cv">Lebenslauf</label><input id="cv" type="file" accept=".pdf,.docx"></div></form>`
+    );
+    try {
+      const doc = loaded.window.document;
+      const cvInput = doc.getElementById("cv");
+      cvInput.dataset.testUploadSuccess = "1";
+      cvInput.addEventListener("change", () => {
+        cvInput.parentElement?.setAttribute("aria-busy", "true");
+        const removeBtn = doc.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.setAttribute("aria-label", "Datei entfernen");
+        cvInput.parentElement?.appendChild(removeBtn);
+      });
+      const res = await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+      expect(res.attachedCount).toBe(0);
+      expect(cvInput.classList.contains("sarathi-needs-review")).toBe(true);
+    } finally { loaded.dom.window.close(); }
+  }, 10000);
+
+  it("classifyUploadSignal matches button title/data-testid and rejects busy/progress", () => {
+    const loaded = loadExtension(ATS_URL, `<form></form>`);
+    try {
+      const Core = loaded.window.SarathiAutofillCore;
+      expect(Core.classifyUploadSignal("acme_cv.pdf", ["acme_cv.pdf"], { actionLabels: ["Datei entfernen"] })).toBe("success");
+      expect(Core.classifyUploadSignal("", ["acme_cv.pdf"], { actionLabels: ["remove-file"] })).toBe("success");
+      expect(Core.classifyUploadSignal("", ["acme_cv.pdf"], { actionLabels: ["Replace document"] })).toBe("success");
+      expect(Core.classifyUploadSignal("acme_cv.pdf", ["acme_cv.pdf"], { actionLabels: ["Datei löschen"], busy: true })).toBe("progress");
+      expect(Core.classifyUploadSignal("", ["acme_cv.pdf"], { actionLabels: [] })).toBe("pending");
+    } finally { loaded.dom.window.close(); }
+  });
+});

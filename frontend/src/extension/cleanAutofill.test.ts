@@ -617,14 +617,14 @@ describe("clean autofill — phone country, low-confidence documents and DOCX up
 describe("clean autofill — extension packaging and frame registration", () => {
   it("loads autofill_core before form_engine/content, supports frames, and registers the frame", async () => {
     const scripts = manifest.content_scripts?.[0]?.js || [];
-    expect(manifest.version).toBe("1.5.1");
+    expect(manifest.version).toBe("1.5.2");
     expect(manifest.content_scripts?.[0]?.all_frames).toBe(true);
     expect(manifest.content_scripts?.[0]?.match_origin_as_fallback).toBe(true);
     expect(scripts.indexOf("autofill_core.js")).toBeGreaterThanOrEqual(0);
     expect(scripts.indexOf("autofill_core.js")).toBeLessThan(scripts.indexOf("form_engine.js"));
     expect(scripts.indexOf("form_engine.js")).toBeLessThan(scripts.indexOf("content.js"));
     expect(popupHtml).toContain('<script src="autofill_core.js"></script>');
-    expect(popupHtml).toContain("Saarathi v1.5.1");
+    expect(popupHtml).toContain("Saarathi v1.5.2");
     expect(popupHtml).not.toContain('value="fill"');
 
     const html = `
@@ -644,6 +644,139 @@ describe("clean autofill — extension packaging and frame registration", () => 
       expect(reg.hasForm).toBe(true);
       expect(reg.score).toBeGreaterThanOrEqual(40);
       expect(reg.url).toBe(ATS_URL);
+    } finally {
+      loaded.dom.window.close();
+    }
+  });
+});
+
+describe("v1.5.2 roadmap features — Personio matcher, Workday step banner, Generate CV", () => {
+  it("matches German Personio labels deterministically and excludes them from AI input", async () => {
+    const personioUrl = "https://acme.jobs.personio.de/job/42/apply";
+    const profile = {
+      personal_info: {
+        name: "Max Mustermann",
+        email: "max.mustermann@example.org",
+        phone: "+49 170 1234567",
+        location: "Musterstrasse 1, 10115 Berlin, Germany",
+        available_from: "2027-02-01",
+        salary_expectations: "65000 EUR",
+      },
+    };
+    const html = `
+      <h1>Backend Engineer</h1>
+      <form data-testid="application-form">
+        <div class="field"><label for="p_fn">Vorname *</label><input id="p_fn" name="f1" type="text" required /></div>
+        <div class="field"><label for="p_ln">Nachname *</label><input id="p_ln" name="f2" type="text" required /></div>
+        <div class="field"><label for="p_em">E-Mail-Adresse *</label><input id="p_em" name="f3" type="text" required /></div>
+        <div class="field"><label for="p_ph">Telefonnummer *</label><input id="p_ph" name="f4" type="text" required /></div>
+        <div class="field"><label for="p_av">Verfügbar ab *</label><input id="p_av" name="f5" type="text" required /></div>
+        <div class="field"><label for="p_sal">Gehaltsvorstellung *</label><input id="p_sal" name="f6" type="text" required /></div>
+        <div class="field"><label for="p_q">Warum möchten Sie bei uns arbeiten? *</label><textarea id="p_q" name="f7" required></textarea></div>
+      </form>
+    `;
+    let aiRequest: any = null;
+    const loaded = loadExtension(personioUrl, html, {
+      profile,
+      messageHandler: (msg: any) => {
+        if (msg.action !== "ai_form_autofill") return undefined;
+        aiRequest = msg;
+        return { success: true, resolutions: [] };
+      },
+    });
+    try {
+      const doc = loaded.window.document;
+      const res = await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "full" });
+      expect(res.success).toBe(true);
+      const standardFilled = doc.querySelectorAll(".sarathi-auto-filled:not(.sarathi-ai-filled)").length;
+      expect(standardFilled).toBeGreaterThanOrEqual(4);
+      expect(standardFilled).toBe(6);
+
+      expect((doc.getElementById("p_fn") as HTMLInputElement).value).toBe("Max");
+      expect((doc.getElementById("p_ln") as HTMLInputElement).value).toBe("Mustermann");
+      expect((doc.getElementById("p_em") as HTMLInputElement).value).toBe("max.mustermann@example.org");
+      expect((doc.getElementById("p_ph") as HTMLInputElement).value).toContain("170");
+      expect((doc.getElementById("p_av") as HTMLInputElement).value).toBe("2027-02-01");
+      expect((doc.getElementById("p_sal") as HTMLInputElement).value).toBe("65000 EUR");
+
+      expect(aiRequest).not.toBeNull();
+      const sentNames = aiRequest.fields.map((f: any) => f.name);
+      expect(sentNames).toEqual(["f7"]);
+    } finally {
+      loaded.dom.window.close();
+    }
+  });
+
+  it("shows Workday step indicator banner in review panel and never clicks Next or Submit", async () => {
+    const workdayUrl = "https://acme.wd1.myworkdayjobs.com/en-US/Careers/job/Berlin/Backend-Engineer_R123/apply";
+    let nextClicked = 0;
+    let submitClicked = 0;
+    const html = `
+      <div data-automation-id="progressBar" aria-label="Step 2 of 5">Step 2 of 5</div>
+      <form data-automation-id="applyFlowPage">
+        <label for="wd_fn">First Name</label>
+        <input id="wd_fn" name="firstName" type="text" />
+        <button type="button" id="wd-next">Next</button>
+        <button type="submit" id="wd-submit">Submit</button>
+      </form>
+    `;
+    const loaded = loadExtension(workdayUrl, html);
+    try {
+      const doc = loaded.window.document;
+      doc.getElementById("wd-next")!.addEventListener("click", () => { nextClicked += 1; });
+      doc.getElementById("wd-submit")!.addEventListener("click", (e) => { e.preventDefault(); submitClicked += 1; });
+
+      await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "full" });
+      expect(nextClicked).toBe(0);
+      expect(submitClicked).toBe(0);
+
+      const panel = doc.getElementById("sarathi-review-panel")!;
+      expect(panel).not.toBeNull();
+      expect(panel.textContent).toContain("Step 2 of 5");
+    } finally {
+      loaded.dom.window.close();
+    }
+  });
+
+  it("renders Generate CV button for missing tailored CV and sends generate_missing_cv only on click", async () => {
+    const html = `
+      <script type="application/ld+json">${JOB_LD}</script>
+      <h1>Software Engineer</h1>
+      <form id="apply-form">
+        <label for="cv">Resume/CV</label>
+        <input id="cv" name="resume" type="file" />
+      </form>
+    `;
+    const loaded = loadExtension(ATS_URL, html, {
+      appData: {
+        found: true,
+        is_tailored: false,
+        company: "Acme",
+        position: "Software Engineer",
+        job_url: ATS_URL,
+        cv_path: "/api/documents/download/master_cv.pdf",
+        cv_filename: "master_cv.pdf",
+      },
+    });
+    try {
+      const doc = loaded.window.document;
+      await trigger(loaded.listeners, { action: "trigger_auto_fill", mode: "files_only" });
+
+      // Never auto-runs.
+      expect(loaded.messages.some((m) => m.action === "generate_missing_cv")).toBe(false);
+
+      const genBtn = doc.querySelector('#sarathi-review-panel button[data-sarathi-action="generate-cv"]') as HTMLButtonElement | null;
+      expect(genBtn).not.toBeNull();
+      expect(genBtn!.textContent).toContain("Generate CV");
+
+      genBtn!.click();
+      await new Promise((r) => setTimeout(r, 10));
+
+      const genMsg = loaded.messages.find((m) => m.action === "generate_missing_cv");
+      expect(genMsg).toBeTruthy();
+      expect(genMsg.company).toBe("Acme");
+      expect(genMsg.position).toBe("Software Engineer");
+      expect(genMsg.job_url).toBe(ATS_URL);
     } finally {
       loaded.dom.window.close();
     }

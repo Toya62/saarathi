@@ -664,6 +664,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
       }
 
+      case "generate_missing_cv": {
+        try {
+          const headers = await getAuthHeaders({ "Content-Type": "application/json" });
+          const resp = await safeFetch(`${baseUrl}/api/generate-application`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              company: message.company || "",
+              position: message.position || "",
+              description: message.description || "",
+              job_url: message.job_url || "",
+              location: message.location || "",
+            }),
+          }, 30000);
+          let data = {};
+          try { data = await resp.json(); } catch { }
+          if (!resp.ok || data.success === false) {
+            return { success: false, error: data.error || data.detail || `HTTP ${resp.status}` };
+          }
+          return { success: true, data };
+        } catch (err) {
+          return { success: false, error: err.message };
+        }
+      }
+
       case "discover_seed": {
         try {
           const headers = await getAuthHeaders({ "Content-Type": "application/json" });

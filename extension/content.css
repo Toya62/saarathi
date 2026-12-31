@@ -480,6 +480,40 @@
   background: rgba(239, 68, 68, 0.1);
 }
 
+.sarathi-review-step {
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(217, 179, 130, 0.35);
+  background: rgba(120, 92, 56, 0.22);
+  color: #f3e5cc;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sarathi-review-inline-btn {
+  display: inline-block;
+  margin-left: 8px;
+  margin-top: 4px;
+  padding: 3px 9px;
+  border: 1px solid rgba(217, 179, 130, 0.55);
+  border-radius: 6px;
+  background: #2b241d;
+  color: #f5e9d6;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sarathi-review-inline-btn:hover {
+  background: #3c3126;
+}
+
+.sarathi-review-inline-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .sarathi-review-actions {
   display: flex;
   gap: 8px;
