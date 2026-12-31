@@ -87,9 +87,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   let currentDashboardUrl = stored.dashboardUrl || "https://saarathi.dev";
   inputDashboardUrl.value = currentDashboardUrl;
   if (selectEeoPolicy) {
-    selectEeoPolicy.value = stored.eeo_policy || "skip";
+    let storedEeo = stored.eeo_policy || "skip";
+    if (storedEeo === "fill") storedEeo = "decline";
+    selectEeoPolicy.value = storedEeo;
+    if (stored.eeo_policy === "fill") {
+      await chrome.storage.local.set({ eeo_policy: storedEeo });
+    }
     selectEeoPolicy.addEventListener("change", async () => {
-      await chrome.storage.local.set({ eeo_policy: selectEeoPolicy.value });
+      const safeValue = selectEeoPolicy.value === "fill" ? "decline" : selectEeoPolicy.value;
+      selectEeoPolicy.value = safeValue;
+      await chrome.storage.local.set({ eeo_policy: safeValue });
     });
   }
 
@@ -365,8 +372,13 @@ document.addEventListener("DOMContentLoaded", async () => {
               }
               return {
                 title: title || "",
+                h1: h1 ? (h1.innerText || "").trim() : "",
                 company: company || "",
                 referrer: document.referrer || "",
+                jsonLdScripts: Array.from(document.querySelectorAll('script[type="application/ld+json"]'))
+                  .map((s) => s.textContent || "")
+                  .filter(Boolean)
+                  .slice(0, 5),
               };
             },
           });
@@ -374,8 +386,25 @@ document.addEventListener("DOMContentLoaded", async () => {
         } catch { }
       }
 
+      let pageIdentity = null;
+      try {
+        if (window.SarathiAutofillCore) {
+          const jsonLd = SarathiAutofillCore.extractJsonLdJobPosting(pageDetails.jsonLdScripts || []);
+          pageIdentity = SarathiAutofillCore.resolveJobIdentity({
+            url: activeUrl,
+            portal: detectPortal(activeUrl),
+            jsonLd,
+            h1: pageDetails.h1 || "",
+            domCompany: pageDetails.company || "",
+            domPosition: pageDetails.title || "",
+            title: pageDetails.title || "",
+          });
+        }
+      } catch { }
+
       // Fallback: extract ATS company slug directly from activeUrl if scripting returned empty
-      let finalCompany = pageDetails.company || "";
+      let finalCompany = (pageIdentity && pageIdentity.company) || pageDetails.company || "";
+      const finalPosition = (pageIdentity && pageIdentity.position) || pageDetails.title || "";
       if (!finalCompany && activeUrl) {
         try {
           const u = new URL(activeUrl);
@@ -400,14 +429,24 @@ document.addEventListener("DOMContentLoaded", async () => {
         url: activeUrl,
         referrer: pageDetails.referrer || "",
         company: finalCompany || "",
-        position: pageDetails.title || "",
+        position: finalPosition || "",
+        portal: (pageIdentity && pageIdentity.portal) || portal || "",
+        job_id: (pageIdentity && pageIdentity.jobId) || "",
       });
+      const confPct = pageIdentity ? Math.round((Number(pageIdentity.confidence) || 0) * 100) : null;
 
       if (resp && resp.success && resp.data?.found) {
         currentMatchedApp = resp.data;
         const isApplied = (resp.data.status || "").toLowerCase() === "applied";
-        if (jobPositionEl) jobPositionEl.textContent = resp.data.position || pageDetails.title || "Job Application";
-        if (jobCompanyEl) jobCompanyEl.textContent = resp.data.company || "Tailored";
+        if (jobPositionEl) {
+          jobPositionEl.textContent = resp.data.position || finalPosition || "Job Application";
+          if (pageIdentity) jobPositionEl.title = `Detected on ${pageIdentity.portal} · ${confPct}% page match`;
+        }
+        if (jobCompanyEl) {
+          const label = resp.data.company || finalCompany || "Tailored";
+          jobCompanyEl.textContent = (pageIdentity && pageIdentity.needsConfirm) ? `${label} (check)` : label;
+          if (pageIdentity) jobCompanyEl.title = `Detected on ${pageIdentity.portal} · ${confPct}% page match`;
+        }
 
         if (appStatusEl) {
           appStatusEl.className = "badge success";
@@ -441,8 +480,15 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
       } else {
         currentMatchedApp = null;
-        if (jobPositionEl) jobPositionEl.textContent = pageDetails.title || "Job Application";
-        if (jobCompanyEl) jobCompanyEl.textContent = pageDetails.company || portal;
+        if (jobPositionEl) {
+          jobPositionEl.textContent = finalPosition || "Job Application";
+          if (pageIdentity) jobPositionEl.title = `Detected on ${pageIdentity.portal} · ${confPct}% page match`;
+        }
+        if (jobCompanyEl) {
+          const label = (pageIdentity && pageIdentity.needsConfirm) ? `${finalCompany || portal} (check)` : (finalCompany || portal);
+          jobCompanyEl.textContent = label;
+          if (pageIdentity) jobCompanyEl.title = `Detected on ${pageIdentity.portal} · ${confPct}% page match`;
+        }
 
         if (appStatusEl) {
           appStatusEl.className = "badge badge-subtle";
@@ -554,17 +600,32 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // ── Actions ──
-  async function sendTabMessageWithRetry(tabId, message) {
+  async function getBestFormFrameId(tabId) {
     try {
-      return await chrome.tabs.sendMessage(tabId, message);
+      const res = await chrome.runtime.sendMessage({ action: "find_form_frame", tabId });
+      if (res && res.success && typeof res.frameId === "number") return res.frameId;
+    } catch { }
+    return null;
+  }
+
+  async function sendToTab(tabId, message, frameId) {
+    if (typeof frameId === "number") return chrome.tabs.sendMessage(tabId, message, { frameId });
+    return chrome.tabs.sendMessage(tabId, message);
+  }
+
+  async function sendTabMessageWithRetry(tabId, message) {
+    const frameId = await getBestFormFrameId(tabId);
+    try {
+      return await sendToTab(tabId, message, frameId);
     } catch (err) {
       if (err.message && err.message.includes("Receiving end does not exist")) {
         try {
           if (chrome.scripting) {
+            const target = typeof frameId === "number" ? { tabId, frameIds: [frameId] } : { tabId };
             await chrome.scripting.insertCSS({ target: { tabId }, files: ["content.css"] }).catch(() => {});
-            await chrome.scripting.executeScript({ target: { tabId }, files: ["form_engine.js", "content.js"] });
-            await new Promise((r) => setTimeout(r, 200));
-            return await chrome.tabs.sendMessage(tabId, message);
+            await chrome.scripting.executeScript({ target, files: ["autofill_core.js", "form_engine.js", "content.js"] });
+            await new Promise((r) => setTimeout(r, 250));
+            return await sendToTab(tabId, message, frameId);
           }
         } catch (injectErr) {
           throw new Error(`Content script auto-inject failed: ${injectErr.message}`);
@@ -591,12 +652,19 @@ document.addEventListener("DOMContentLoaded", async () => {
           ? `<br><small style="opacity:0.9;font-size:11px;display:block;margin-top:4px;"><b>Attached:</b> ${escapeHtml(response.attachedFiles.join(", "))}</small>`
           : "";
         const aiInfo = response.aiFilledCount ? ` (including <b>${response.aiFilledCount}</b> resolved by AI)` : "";
+        const reviewBits = [];
+        if (response.identity && (response.identity.needsConfirm || response.identity.conflict)) reviewBits.push("Check company and role");
+        if (response.needsReviewCount) reviewBits.push(`${response.needsReviewCount} AI suggestion(s) to check`);
+        if (response.needsUserCount) reviewBits.push(`${response.needsUserCount} field(s) need you`);
+        const reviewNote = reviewBits.length
+          ? `<br><small style="opacity:0.92;font-size:11px;display:block;margin-top:4px;"><b>Review:</b> ${escapeHtml(reviewBits.join(" · "))}. Use the on-page review panel.</small>`
+          : "";
         const aiWarning = response.aiError
           ? `<br><span style="display:block;margin-top:4px;"><b>AI:</b> ${escapeHtml(response.aiError)}</span>`
           : "";
         showBanner(
-          response.aiError ? "warning" : "success",
-          `${response.aiError ? "<strong>⚠ Partially filled.</strong>" : "<strong>✓ Auto-Fill Complete!</strong>"} Filled <b>${response.filledCount}</b> fields${aiInfo} and attached <b>${response.attachedCount}</b> files.${fileList}${aiWarning}`
+          response.aiError ? "warning" : (reviewBits.length ? "warning" : "success"),
+          `${response.aiError ? "<strong>⚠ Partially filled.</strong>" : (reviewBits.length ? "<strong>✓ Filled — review needed.</strong>" : "<strong>✓ Auto-Fill Complete!</strong>")} Filled <b>${response.filledCount}</b> fields${aiInfo} and attached <b>${response.attachedCount}</b> files.${fileList}${reviewNote}${aiWarning}`
         );
         if (response.attachedCount > 0) {
           if (docCvStatus) {
@@ -786,7 +854,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!val) {
       val = "https://saarathi.dev";
     }
-    const eeoVal = selectEeoPolicy?.value || "skip";
+    const eeoVal = selectEeoPolicy?.value === "fill" ? "decline" : (selectEeoPolicy?.value || "skip");
     await chrome.storage.local.set({ dashboardUrl: val, eeo_policy: eeoVal });
     inputDashboardUrl.value = val;
     currentDashboardUrl = val;

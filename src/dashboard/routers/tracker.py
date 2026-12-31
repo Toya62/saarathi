@@ -181,15 +181,18 @@ from src.core.dedup import (
 _JOB_ID_RE = re.compile(
     r"(?:gh_jid=|/jobs?/|/job/|(?:_|/))([A-Za-z]{1,4}\d{4,}|\d{5,})"
 )
+_UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 _TITLE_MATCH_THRESHOLD = 0.65
 
 
 def _extract_job_ids(*texts: str) -> set[str]:
-    """Extract concrete posting IDs from job URLs (Greenhouse, Workday, Personio, etc.)."""
+    """Extract concrete posting IDs from job URLs (Greenhouse, Workday, Personio, Lever, Ashby, etc.)."""
     ids: set[str] = set()
     for text in texts:
         if not text:
             continue
+        for match in _UUID_RE.finditer(str(text)):
+            ids.add(match.group(0).lower())
         for match in _JOB_ID_RE.finditer(str(text)):
             ids.add(match.group(1).lower())
     return ids
@@ -307,12 +310,68 @@ def _score_lookup_candidate(
     return True, score
 
 
+def _lookup_match_confidence(
+    *,
+    row_url: str,
+    row_company: str,
+    row_position: str,
+    canon_candidates: list[str],
+    target_ids: set[str],
+    ats_slugs: set[str],
+    target_url_present: bool,
+    target_co_lower: str,
+    target_co_slug: str,
+    target_position: str,
+) -> tuple[float, str]:
+    """Return (0..1 confidence, reason) for a matched lookup row."""
+    row_url = str(row_url or "").strip()
+    row_canon = _canonical_job_url(row_url) if row_url else ""
+    if row_canon and canon_candidates and row_canon in canon_candidates:
+        return 1.0, "url_exact"
+    row_ids = _extract_job_ids(row_url)
+    if target_ids and row_ids and (target_ids & row_ids):
+        return 0.95, "job_id_match"
+    company_score = _company_signal_score(target_co_lower, target_co_slug, ats_slugs, row_company)
+    title_sim = _position_similarity(target_position, row_position)
+    if company_score >= 60 and title_sim >= _TITLE_MATCH_THRESHOLD:
+        return round(min(0.90, 0.70 + 0.15 * title_sim + 0.05), 2), "company_and_title"
+    if company_score >= 60 and not target_position:
+        return 0.65, "company_only"
+    if title_sim >= 0.9:
+        return 0.65, "title_only"
+    return 0.5, "weak_context"
+
+
+def _lookup_alternatives(scored_candidates, match, limit: int = 3) -> list[dict[str, Any]]:
+    """Return up to `limit` other plausible CRM rows so the user can confirm identity."""
+    alternatives: list[dict[str, Any]] = []
+    match_url = str(match.get("job_url", "") or "").strip()
+    match_company = str(match.get("company", "") or "").strip()
+    for _score, row in scored_candidates:
+        if row is match:
+            continue
+        row_url = str(row.get("job_url", "") or "").strip()
+        row_company = str(row.get("company", "") or "").strip()
+        if row_url == match_url and row_company == match_company:
+            continue
+        alternatives.append({
+            "company": row_company,
+            "position": str(row.get("position", "") or ""),
+            "job_url": row_url,
+        })
+        if len(alternatives) >= limit:
+            break
+    return alternatives
+
+
 @router.get("/applications/lookup")
 def lookup_application(
     url: str = Query(""),
     referrer: str = Query(""),
     company: str = Query(""),
     position: str = Query(""),
+    portal: str = Query(""),
+    job_id: str = Query(""),
     current_user: dict[str, Any] = Depends(get_current_user),
 ):
     """Find tailored application documents by job URL, title and company for the extension."""
@@ -360,10 +419,14 @@ def lookup_application(
             pass
 
     target_ids = _extract_job_ids(*candidate_urls)
+    explicit_job_id = str(job_id or "").strip().lower()
+    if explicit_job_id:
+        target_ids.add(explicit_job_id)
 
     target_co_lower = target_co.lower().strip()
     target_co_slug = re.sub(r'[^a-z0-9]+', '-', target_co_lower).strip('-')
 
+    scored_candidates: list[tuple[int, Any]] = []
     try:
         df = load_tracker_df(user_id=user_id)
         match = None
@@ -414,6 +477,18 @@ def lookup_application(
                 except Exception:
                     pass
             if cv_exists or cover_exists:
+                match_confidence, match_reason = _lookup_match_confidence(
+                    row_url=str(match.get('job_url', '') or ''),
+                    row_company=str(match.get('company', '') or ''),
+                    row_position=str(match.get('position', '') or ''),
+                    canon_candidates=canon_candidates,
+                    target_ids=target_ids,
+                    ats_slugs=ats_slugs,
+                    target_url_present=bool(candidate_urls),
+                    target_co_lower=target_co_lower,
+                    target_co_slug=target_co_slug,
+                    target_position=target_position,
+                )
                 return {
                     "found": True,
                     "is_tailored": True,
@@ -429,6 +504,9 @@ def lookup_application(
                     "cover_filename": cover_filename,
                     "cover_text": cover_text,
                     "extra_documents": extra_docs,
+                    "match_confidence": match_confidence,
+                    "match_reason": match_reason,
+                    "alternatives": _lookup_alternatives(scored_candidates, match),
                 }
 
         # Filesystem Fallback: Scan applications/*.meta.json and score them with the
@@ -511,6 +589,26 @@ def lookup_application(
                             c_text = "\n\n".join(page.extract_text() or "" for page in pdf.pages).strip()
                     except Exception:
                         pass
+                match_confidence, match_reason = _lookup_match_confidence(
+                    row_url=chosen["meta_url"],
+                    row_company=str(meta.get('company') or ''),
+                    row_position=str(meta.get('position') or meta.get('title') or ''),
+                    canon_candidates=canon_candidates,
+                    target_ids=target_ids,
+                    ats_slugs=ats_slugs,
+                    target_url_present=bool(candidate_urls),
+                    target_co_lower=target_co_lower,
+                    target_co_slug=target_co_slug,
+                    target_position=target_position,
+                )
+                alt_rows = []
+                for item in disk_matches[1:4]:
+                    am = item.get("meta") or {}
+                    alt_rows.append({
+                        "company": str(am.get("company") or ""),
+                        "position": str(am.get("position") or am.get("title") or ""),
+                        "job_url": item.get("meta_url") or "",
+                    })
                 return {
                     "found": True,
                     "is_tailored": True,
@@ -526,6 +624,9 @@ def lookup_application(
                     "cover_filename": os.path.basename(cov_p) if cov_ex else "",
                     "cover_text": c_text,
                     "extra_documents": extra_docs,
+                    "match_confidence": match_confidence,
+                    "match_reason": match_reason,
+                    "alternatives": alt_rows,
                 }
 
         # Untracked URL / Not in CRM: provide clean single Master CV fallback (no unrelated company documents)

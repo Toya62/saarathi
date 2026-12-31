@@ -210,18 +210,18 @@
         <select id="select-eeo-policy" style="width: 100%; padding: 6px; border-radius: 6px; background: #1e293b; color: #f8fafc; border: 1px solid #334155; margin-bottom: 4px; font-size: 11px;">
           <option value="skip" selected>Skip voluntary demographic questions (Recommended)</option>
           <option value="decline">Select "Decline to state / Prefer not to say"</option>
-          <option value="fill">Fill from profile (Gender/Salutation)</option>
         </select>
-        <p class="settings-hint">Controls how gender, ethnicity, and voluntary EEO questions are handled during autofill.</p>
+        <p class="settings-hint">Voluntary EEO questions are never filled from your profile. Legal and consent checkboxes always stay for you to tick.</p>
       </div>
     </details>
 
     <!-- Footer -->
     <footer class="sarathi-footer">
-      <span>Saarathi v1.4.4</span>
+      <span>Saarathi v1.5.0</span>
     </footer>
   </div>
 
+  <script src="autofill_core.js"></script>
   <script src="form_engine.js"></script>
   <script src="popup.js"></script>
 </body>

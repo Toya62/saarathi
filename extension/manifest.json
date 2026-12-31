@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Saarathi - AI Career & ATS Auto-Fill",
-  "version": "1.4.4",
+  "version": "1.5.0",
   "description": "Automated ATS Form Filling, Document Attachment & AI Form Copilot for Greenhouse, Workday, Lever, Personio, Ashby, SmartRecruiters, and job portals.",
   "icons": {
     "16": "icons/icon16.png",
@@ -84,7 +84,9 @@
         "https://*.workday.com/*"
       ],
       "all_frames": true,
+      "match_origin_as_fallback": true,
       "js": [
+        "autofill_core.js",
         "form_engine.js",
         "content.js"
       ],
