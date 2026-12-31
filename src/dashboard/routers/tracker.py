@@ -777,8 +777,11 @@ def _find_auto_mark_match(user_id: int, body: AutoMarkAppliedRequest):
             company_score = max(company_score, 70)
 
         position_score = 0
-        if r_pos_lower and len(r_pos_lower) >= 4 and page_title_lower and r_pos_lower in page_title_lower:
-            position_score = 30
+        if r_pos_lower and len(r_pos_lower) >= 4 and page_title_lower:
+            if r_pos_lower in page_title_lower:
+                position_score = 30
+            elif _position_similarity(page_title_lower, r_pos_lower) >= _TITLE_MATCH_THRESHOLD:
+                position_score = 30
 
         # Exact URL match is strong. Otherwise require a second signal (company or role)
         # so a shared ATS company slug never marks the wrong role as Applied.
