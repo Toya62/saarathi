@@ -11,10 +11,14 @@ const mocks = vi.hoisted(() => ({
     confirm: vi.fn(),
     dismiss: vi.fn(),
   },
+  inbound: {
+    status: vi.fn(),
+    rotate: vi.fn(),
+  },
 }));
 
 vi.mock("../../api/client", () => ({
-  api: { gmail: mocks.gmail },
+  api: { gmail: mocks.gmail, inbound: mocks.inbound },
   getAuthToken: vi.fn().mockReturnValue("test-token"),
 }));
 
@@ -174,6 +178,16 @@ describe("Gmail review panel", () => {
       timeline_added: true,
     });
     mocks.gmail.dismiss.mockResolvedValue({ dismissed: true, review_id: 1 });
+    mocks.inbound.status.mockResolvedValue({
+      address: "inbox+abc12345def67890@saarathi.dev",
+      token_prefix: "abc12345",
+      configured: true,
+    });
+    mocks.inbound.rotate.mockResolvedValue({
+      address: "inbox+newtoken98765432@saarathi.dev",
+      token_prefix: "newtoken",
+      configured: true,
+    });
   });
 
   afterEach(() => {
@@ -414,5 +428,48 @@ describe("Gmail review panel", () => {
       expect(root.querySelector("#kjc-gmail-notice")?.textContent).toContain("2 messages need your review");
     });
     expect(mocks.gmail.reviews).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders the forwarding email setup card with Copy, Rotate, and Gmail filter tip", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    mountGmailReviewPanel(root, onRecordsChanged);
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-role="inbound-address"]')?.textContent).toBe(
+        "inbox+abc12345def67890@saarathi.dev",
+      );
+    });
+
+    const cardEl = root.querySelector("#kjc-inbound-card")!;
+    expect(cardEl.textContent).toContain("Gmail Settings");
+    expect(cardEl.textContent).not.toContain("\u2014");
+
+    const copyBtn = cardEl.querySelector<HTMLButtonElement>('button[data-action="copy-inbound"]')!;
+    copyBtn.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("inbox+abc12345def67890@saarathi.dev"));
+    await vi.waitFor(() => {
+      expect(cardEl.querySelector('button[data-action="copy-inbound"]')?.textContent).toBe("Copied");
+    });
+
+    const rotateBtn = cardEl.querySelector<HTMLButtonElement>('button[data-action="rotate-inbound"]')!;
+    rotateBtn.click();
+    await vi.waitFor(() => expect(mocks.inbound.rotate).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => {
+      expect(root.querySelector('[data-role="inbound-address"]')?.textContent).toBe(
+        "inbox+newtoken98765432@saarathi.dev",
+      );
+    });
+    expect(root.querySelector("#kjc-gmail-notice")?.textContent).toContain("old address is now inactive");
+  });
+
+  it("keeps the Gmail review queue working when inbound status fails", async () => {
+    mocks.inbound.status.mockRejectedValueOnce(new Error("Inbound offline"));
+    mountGmailReviewPanel(root, onRecordsChanged);
+    await vi.waitFor(() => expect(root.querySelectorAll(".kjc-gmail-review")).toHaveLength(4));
+    expect(root.querySelector<HTMLElement>("#kjc-inbound-card")?.hidden).toBe(true);
   });
 });

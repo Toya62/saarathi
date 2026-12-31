@@ -14,6 +14,7 @@ from src.dashboard.routers import (
     extension_dist,
     generation,
     gmail_sync,
+    inbound_email,
     jobs,
     scraper,
     seeds,
@@ -35,6 +36,7 @@ ALL_ROUTERS = [
     generation.router,
     sync.router,
     gmail_sync.router,
+    inbound_email.router,
     extension_dist.router,
 ]
 
