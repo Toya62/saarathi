@@ -666,6 +666,16 @@
     return !isRedTierField(field) && !isConsentCheckbox(field);
   }
 
+  // Per-field language: German question gets German answer, English gets English.
+  function detectFieldLanguage(text) {
+    const t = String(text || "").toLowerCase();
+    if (!t.trim()) return "";
+    const de = (t.match(/\b(warum|möchtest|moechtest|wieso|weshalb|wie|was|welche|ihre|deine|sie|du|und|oder|nicht|mit|für|fuer|bei|uns|bewerbung|lebenslauf|anschreiben|geburtsdatum|anrede|geschlecht|staatsangehörigkeit|familienstand|führerschein|sprachkenntnisse|kündigungsfrist|gehaltsvorstellung|verfügbar|erfahren|kenntnisse|erfahrung|arbeitgeber|stelle|unternehmen)\b/g) || []).length + (/[äöüß]/.test(t) ? 2 : 0);
+    const en = (t.match(/\b(why|how|what|which|your|you|and|or|not|with|for|at|us|application|resume|cover|letter|date|birth|salutation|gender|nationality|marital|driving|license|language|notice|salary|available|hear|about|experience|employer|role|company)\b/g) || []).length;
+    if (de === en) return "";
+    return de > en ? "de" : "en";
+  }
+
   // ── Portal adapters ──────────────────────────────────────────────────
 
   const ADAPTER_DEFAULTS = {
@@ -783,6 +793,7 @@
     classifyUploadSignal,
     valuesMatch,
     correctionKey,
+    detectFieldLanguage,
     isCorrectionStorable,
     getPortalAdapter,
   };

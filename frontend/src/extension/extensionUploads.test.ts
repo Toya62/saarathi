@@ -923,3 +923,24 @@ describe("rausgegangen shape: Lebenslauf plus Andere", () => {
     } finally { loaded.dom.window.close(); }
   });
 });
+describe("German taxonomy fields", () => {
+  it("fills Geburtsdatum DE format and Anrede männlich from explicit profile", async () => {
+    const profile = { personal_info: { name: "Test User", email: "test.user@example.org", phone: "+49 159 06377419", location: "Teststrasse 1, 12345 Teststadt", birthday: "1997-05-22", salutation: "Herr", nationality: "Nepal", source: "LinkedIn" }, languages: { german: "B1", english: "C1" } };
+    const loaded = loadExtension("https://boards.greenhouse.io/acme/jobs/123", `<form>
+      <div class="field"><label for="dob">Geburtsdatum*</label><input id="dob" type="text" placeholder="TT.MM.JJJJ"></div>
+      <div class="field"><label for="anrede">Anrede*</label><select id="anrede"><option value="">Bitte wählen</option><option>männlich</option><option>weiblich</option><option>divers</option></select></div>
+      <div class="field"><label for="nat">Staatsangehörigkeit</label><input id="nat" type="text"></div>
+      <div class="field"><label for="src">Wie hast du von uns erfahren?</label><input id="src" type="text"></div>
+      <div class="field"><label for="lang">Sprachkenntnisse</label><input id="lang" type="text"></div>
+    </form>`, { profile });
+    try {
+      await trigger(loaded.listeners, { action: "trigger_auto_fill" });
+      const doc = loaded.window.document;
+      expect(doc.getElementById("dob").value).toBe("22.05.1997");
+      expect(doc.getElementById("anrede").value).toBe("männlich");
+      expect(doc.getElementById("nat").value).toBe("Nepal");
+      expect(doc.getElementById("src").value).toBe("LinkedIn");
+      expect(doc.getElementById("lang").value).toContain("Deutsch B1");
+    } finally { loaded.dom.window.close(); }
+  });
+});

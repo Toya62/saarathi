@@ -2600,7 +2600,7 @@ function mountFloatingWidget() {
           question,
           company,
           position,
-          language: /[\u00E4\u00F6\u00FC\u00DF]/i.test(question) || /warum|erfahrung|kenntnisse/i.test(question) ? "de" : "en",
+          language: (Core?.detectFieldLanguage ? Core.detectFieldLanguage(question) : "") || "en",
         });
 
         if (resp && resp.success && resp.answer) {
@@ -3842,6 +3842,10 @@ function mountFloatingWidget() {
       germanLevel: candGermanLevel,
       englishLevel: candEnglishLevel,
       noticePeriod: candNoticePeriod,
+      nationality: profile.nationality || profile.staatsangehoerigkeit || profile.citizenship || "",
+      maritalStatus: profile.marital_status || profile.familienstand || "",
+      drivingLicense: profile.driving_license || profile.driver_license || profile.fuehrerschein || fullProfileData?.screening?.driving_license || "",
+      source: profile.source || fullProfileData?.screening?.default_source || "",
       travelReadiness: candTravel,
     };
 
@@ -4031,7 +4035,12 @@ function mountFloatingWidget() {
 
         if (/\b(salutation|anrede)\b/i.test(combined) || (/\b(title|titel)\b/i.test(combined) && !combined.includes("job") && !combined.includes("position") && !combined.includes("posting"))) {
           if (c.salutation) {
-            const salutationAliases = [c.salutation, c.salutation.toLowerCase() === "herr" ? "Mr." : (c.salutation.toLowerCase() === "frau" ? "Ms." : c.salutation)];
+            const salutationAliases = [c.salutation, "herr", "mr", "mr.", "männlich", "maennlich", "male", "frau", "ms", "ms.", "mrs", "weiblich", "female", "divers", "diverse"].filter((a) => {
+              const sal = c.salutation.toLowerCase();
+              if (sal === "herr" || sal === "männlich" || sal === "male") return ["herr","mr","mr.","männlich","maennlich","male"].includes(a);
+              if (sal === "frau" || sal === "weiblich" || sal === "female") return ["frau","ms","ms.","mrs","weiblich","female"].includes(a);
+              return a === sal;
+            });
             if (await setFieldValue(inp, c.salutation, salutationAliases)) { markStandard(); continue; }
           }
         }
@@ -4061,6 +4070,34 @@ function mountFloatingWidget() {
         }
 
         // Currency and salary period are not in the profile. Leave them for the user or AI.
+
+        // German/English taxonomy, explicit profile facts only, never inferred.
+        if (/\b(staatsangehörigkeit|staatsangehoerigkeit|nationality|citizenship)\b/i.test(combined)) {
+          if (c.nationality && await setFieldValue(inp, c.nationality)) { markStandard(); continue; }
+        }
+        if (/\b(familienstand|marital\s*status)\b/i.test(combined)) {
+          if (c.maritalStatus && await setFieldValue(inp, c.maritalStatus, [c.maritalStatus, "ledig", "single", "verheiratet", "married"].filter((a) => a.toLowerCase() === String(c.maritalStatus).toLowerCase() || (String(c.maritalStatus).toLowerCase() === "single" && a === "ledig") || (String(c.maritalStatus).toLowerCase() === "ledig" && a === "single") || (String(c.maritalStatus).toLowerCase() === "married" && a === "verheiratet") || (String(c.maritalStatus).toLowerCase() === "verheiratet" && a === "married")))) { markStandard(); continue; }
+        }
+        if (/\b(führerschein|fuehrerschein|driving\s*licen[cs]e|driver'?s\s*licen[cs]e)\b/i.test(combined)) {
+          if (c.drivingLicense && await setFieldValue(inp, String(c.drivingLicense))) { markStandard(); continue; }
+        }
+        if (/\b(gehaltsvorstellung|salary\s*expectation|expected\s*salary)\b/i.test(combined)) {
+          if (c.salary && await setFieldValue(inp, String(c.salary))) { markStandard(); continue; }
+        }
+        if (/\b(verfügbar\s*ab|verfuegbar\s*ab|available\s*from|earliest\s*start|startdatum)\b/i.test(combined)) {
+          const avail = c.availabilityDate || c.availability;
+          if (avail && await setFieldValue(inp, String(avail))) { markStandard(); continue; }
+        }
+        if (/wie hast du.*erfahren|wie haben sie.*erfahren|how did you hear|source of application|bewerbungsquelle/i.test(combined)) {
+          if (c.source && await setFieldValue(inp, c.source)) { markStandard(); continue; }
+        }
+        if (/\b(sprachkenntnisse|language\s*skills)\b/i.test(combined)) {
+          const parts = [c.germanLevel ? `Deutsch ${c.germanLevel}` : "", c.englishLevel ? `Englisch ${c.englishLevel}` : ""].filter(Boolean);
+          const langText = (Core?.detectFieldLanguage && Core.detectFieldLanguage(combined) === "en")
+            ? [c.germanLevel ? `German ${c.germanLevel}` : "", c.englishLevel ? `English ${c.englishLevel}` : ""].filter(Boolean).join(", ")
+            : parts.join(", ");
+          if (langText && await setFieldValue(inp, langText)) { markStandard(); continue; }
+        }
 
         // M. Cover Letter Textarea (paste tailored cover letter if present)
         if (inp.tagName === "TEXTAREA" && /\b(cover|anschreiben|motivation|why|comments|additional|notes)\b/i.test(combined) && appData && appData.cover_text) {
