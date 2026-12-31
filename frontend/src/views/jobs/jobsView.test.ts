@@ -325,4 +325,42 @@ describe("jobsView Astryx token bar contract", () => {
     expect(refreshed?.classList.contains("kjc-active-sort")).toBe(true);
     expect(refreshed?.getAttribute("aria-sort")).toBe("descending");
   });
+
+  it("paints the first page from api.jobsPage immediately before full background hydration", async () => {
+    const client = await import("../../api/client");
+    const firstJob = {
+      company: "Fast First Co",
+      title: "Backend Engineer",
+      location: "Berlin",
+      portal: "linkedin",
+      score: 90,
+      status: "APPROVED",
+      job_url: "https://example.com/1",
+      scraped_at: "2026-12-30",
+    };
+    const fullJobs = [
+      firstJob,
+      { ...firstJob, company: "Hydrated Second Co", job_url: "https://example.com/2" },
+    ];
+    let resolveFull!: (val: any[]) => void;
+    const fullPromise = new Promise<any[]>((res) => { resolveFull = res; });
+    (client.api as any).jobsPage = vi.fn().mockResolvedValue({ total: 2, limit: 50, offset: 0, items: [firstJob] });
+    vi.mocked(client.api.jobs).mockReturnValueOnce(fullPromise as any);
+
+    await mountJobsView(root, { ...DEFAULT_STATE, date: "all" });
+
+    expect((client.api as any).jobsPage).toHaveBeenCalledWith({
+      file: DEFAULT_STATE.dataset,
+      limit: 50,
+      offset: 0,
+    });
+    expect(root.querySelector(".kjc-col-company .kjc-comp-name")?.textContent?.trim()).toBe("Fast First Co");
+    expect(root.textContent).toContain("Showing latest 1 of 2");
+
+    resolveFull(fullJobs);
+    await vi.waitFor(() => {
+      expect(root.querySelectorAll(".kjc-row").length).toBe(2);
+    });
+    delete (client.api as any).jobsPage;
+  });
 });

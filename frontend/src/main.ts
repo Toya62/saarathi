@@ -187,7 +187,8 @@ initAuthHeader(
   async (reason) => {
     invalidateJobsCache();
     try {
-      const meResp = await api.auth.me();
+      const [meRes, profRes] = await Promise.allSettled([api.auth.me(), api.candidateProfile()]);
+      const meResp = meRes.status === "fulfilled" ? meRes.value : null;
       if (meResp?.user) {
         const isAdmin = Boolean(meResp.user.is_admin || meResp.user.role === "admin" || meResp.user.id === 1);
         shell.setAdmin(isAdmin);
@@ -200,8 +201,7 @@ initAuthHeader(
       } else {
         shell.setAdmin(false);
       }
-      const prof = await api.candidateProfile();
-      if (!prof.has_profile) {
+      if (profRes.status === "fulfilled" && !profRes.value.has_profile) {
         navigateApp("profile");
         return;
       }
