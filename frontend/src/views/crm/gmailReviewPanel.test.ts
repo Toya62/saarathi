@@ -350,13 +350,13 @@ describe("Gmail review panel", () => {
     expect(root.querySelector("#kjc-gmail-notice")?.textContent).not.toContain("Could not load");
   });
 
-  it("hides the empty review queue box when 0 messages need review and keeps watch_not_configured calm", async () => {
+  it("hides the empty review queue box when 0 messages need review and keeps watch_not_configured calm even with watch_error code", async () => {
     mocks.gmail.status.mockResolvedValue({
       ...CONNECTED_STATUS,
       sync_health: "error",
       sync_health_reason: "Gmail push notifications are not configured. Saarathi checks every 30 minutes.",
-      last_error_code: "watch_not_configured",
-      watch: { status: "not_configured", active: false, error: "Gmail push notifications are not configured.", topic_configured: false },
+      last_error_code: "watch_error",
+      watch: { status: "error", active: false, error: "Gmail push notifications are not configured. Saarathi checks every 30 minutes.", topic_configured: false },
       pending_review_count: 0,
     });
     mocks.gmail.reviews.mockResolvedValue({ items: [], applications: APPLICATIONS, pending_count: 0 });
