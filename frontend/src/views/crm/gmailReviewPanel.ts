@@ -362,8 +362,14 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
     if (s.sync_health === "needs_reconnect") return false;
     if (s.sync_health === "connected") return false;
     if (s.last_error_code === "watch_not_configured") return true;
-    const reason = String(s.sync_health_reason || s.last_error || "").toLowerCase();
-    return s.watch?.status === "not_configured" && (!reason || reason.includes("push notifications are not configured") || reason.includes("watch_not_configured"));
+    const reason = [s.sync_health_reason, s.last_error, s.watch?.error]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    if (reason.includes("push notifications are not configured") || reason.includes("watch_not_configured")) {
+      return true;
+    }
+    return s.watch?.status === "not_configured" && !reason;
   }
 
   function renderHealth(): void {
@@ -727,9 +733,6 @@ export function mountGmailReviewPanel(container: HTMLElement, onRecordsChanged: 
       .filter(Boolean)
       .join(" ");
     const flags: string[] = [];
-    if (unclassified) {
-      flags.push(`<span class="kjc-gmail-flag kjc-gmail-flag--unclassified">Unclassified, needs manual review</span>`);
-    }
     if (lowConfidence) {
       flags.push(`<span class="kjc-gmail-flag kjc-gmail-flag--low">Low confidence ${confidencePct}%, check before confirming</span>`);
     }

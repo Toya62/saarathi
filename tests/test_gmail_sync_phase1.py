@@ -704,17 +704,38 @@ def test_classifier_missing_key_is_unclassified_without_calling_router():
     message = {"sender": "jobs@acme.example", "subject": "Update", "clean_body": "Application body text."}
     called = []
     route, _ = _route_by_marker({}, default=_payload("rejection"))
-    res = classify_email(
-        message,
-        user_id=999,
-        route_fn=route,
-        key_resolver=lambda _uid: (None, "server"),
-    )
+    with patch("src.integrations.gmail_classifier._user_allows_managed_gemini", return_value=False):
+        res = classify_email(
+            message,
+            user_id=999,
+            route_fn=route,
+            key_resolver=lambda _uid: (None, "server"),
+        )
     assert res.classified is False
     assert res.status == "unclassified"
     assert res.ai_failed is True
     assert "Gemini key" in (res.reason or "")
     assert called == []
+
+
+def test_classifier_pro_user_uses_managed_gemini_without_byok():
+    message = {"sender": "jobs@acme.example", "subject": "Feedback", "clean_body": "Unfortunately we cannot proceed."}
+    captured = {}
+
+    def route(system_prompt, user_prompt, **kwargs):
+        captured.update(kwargs)
+        return _payload("rejection", company="Acme", role="Engineer", confidence=0.9, evidence="Unfortunately we cannot proceed.")
+
+    with patch("src.integrations.gmail_classifier._user_allows_managed_gemini", return_value=True):
+        res = classify_email(
+            message,
+            user_id=1,
+            route_fn=route,
+            key_resolver=lambda _uid: (None, "server"),
+        )
+    assert res.classified is True
+    assert res.event_type == "rejection"
+    assert captured["byok_only"] is False
 
 
 def test_router_byok_only_never_uses_server_key_or_fallbacks():

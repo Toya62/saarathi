@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
 
@@ -215,6 +216,29 @@ def _build_user_prompt(message: Dict[str, Any], retry_note: Optional[str] = None
     return prompt
 
 
+def _user_allows_managed_gemini(user_id: int) -> bool:
+    """Return True for Pro or admin users who may use the server Gemini key."""
+    if not os.getenv("GEMINI_API_KEY", "").strip():
+        return False
+    try:
+        from src.db.database import get_db_connection
+
+        conn = get_db_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT role, tier FROM users WHERE id = ?", (int(user_id),))
+            row = cur.fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return False
+        role = str(row[0] or "").strip().lower()
+        tier = str(row[1] or "").strip().lower()
+        return tier == "pro" or role == "admin"
+    except Exception:
+        return False
+
+
 def classify_email(
     message: Dict[str, Any],
     *,
@@ -222,11 +246,11 @@ def classify_email(
     route_fn: Optional[Callable[..., Any]] = None,
     key_resolver: Optional[Callable[[int], tuple[Optional[str], str]]] = None,
 ) -> ClassificationResult:
-    """Classify one prefiltered message using the user's BYOK Gemini key.
+    """Classify one prefiltered message using BYOK Gemini, or managed key for Pro/admin.
 
     Reads the full cleaned body. Retries once on invalid JSON/schema or provider
     error; after that returns an unclassified result with a visible reason.
-    Never uses a shared server key or another provider.
+    Free users without a BYOK key never consume the shared server key.
     """
     body = str(message.get("clean_body") or "").strip()
     if not body:
@@ -242,13 +266,17 @@ def classify_email(
         key, origin = resolver(int(user_id))
     except Exception:
         key, origin = None, "unavailable"
+    use_byok_only = True
     if not key or origin != "byok":
-        return ClassificationResult(
-            event_type=None,
-            status="unclassified",
-            reason="No active personal Gemini key. Add a Gemini key in Settings > AI keys to classify Gmail mail.",
-            ai_failed=True,
-        )
+        if _user_allows_managed_gemini(int(user_id)):
+            use_byok_only = False
+        else:
+            return ClassificationResult(
+                event_type=None,
+                status="unclassified",
+                reason="No active personal Gemini key. Add a Gemini key in Settings > AI keys to classify Gmail mail.",
+                ai_failed=True,
+            )
 
     route = route_fn or route_ai_evaluation
     last_reason = "AI classification failed."
@@ -260,7 +288,7 @@ def classify_email(
                 _build_user_prompt(message, retry_note=retry_note),
                 user_id=int(user_id),
                 task_type="matching",
-                byok_only=True,
+                byok_only=use_byok_only,
             )
         except Exception as exc:
             last_reason = f"AI request failed ({type(exc).__name__})."
